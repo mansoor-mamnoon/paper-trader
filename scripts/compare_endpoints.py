@@ -52,7 +52,6 @@ cases = [
 history_url = url.replace("84c12eca2c081f23c7bbda9e978f5456cdff75d3", "01911f9763ded999f87c746393ed3e53be3e3e5c").replace("2026-12-03.json", "2026-11-23.json")
 with urllib.request.urlopen(history_url) as response:
     history = json.load(response)
-cases = []
 for call in [c for c in history if c["subject"] in ("exit:AES","exit:TJX")] + [audit]:
     dossier = call["user"]
     section = dossier.partition("HEADLINES (")[2].partition("ENTRY EVIDENCE")[0]
@@ -64,8 +63,8 @@ def run(model):
         body = dict(model=model,temperature=0.2,max_tokens=2500,stream=False,
                     messages=[dict(role="system",content=system),dict(role="user",content=user+"\n\nAnswer with one JSON object and nothing else. It must match this JSON schema: "+json.dumps(schema))],
                     response_format=dict(type="json_schema",json_schema=dict(name="answer",strict=True,schema=schema)))
-        if model == models[0]:
-            body["chat_template_kwargs"] = dict(enable_thinking=False,force_nonempty_content=True)
+        if model.startswith("nvidia/"):
+            body["chat_template_kwargs"] = dict(enable_thinking=False)
         req = urllib.request.Request("https://integrate.api.nvidia.com/v1/chat/completions",data=json.dumps(body).encode(),headers={"Authorization":"Bearer "+os.environ["PAPER_TRADER_API_KEY"],"Content-Type":"application/json"})
         start = time.monotonic()
         result = dict(model=model,case=name)
@@ -94,4 +93,4 @@ def run(model):
         print("MEASURE "+json.dumps(result),flush=True)
         time.sleep(5)
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-    list(pool.map(run,models))
+    list(pool.map(run,models[5:7]))

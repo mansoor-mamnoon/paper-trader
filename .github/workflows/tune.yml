@@ -1,5 +1,5 @@
 name: Read-only NVIDIA model comparison
-run-name: December 4 archived exit comparison
+run-name: December 4 NVIDIA 3.5 non-thinking comparison
 on: workflow_dispatch
 permissions:
   contents: read
