@@ -48,6 +48,17 @@ cases = [
     ("approve", audit["system"], file + positive + "\nPROPOSED EXIT: Acme cancelled the contract.", aus),
     ("note", note["system"], note["user"], obj(note=string(520))),
 ]
+# Replay the disputed sale proposals with today's auditor instructions.
+history_url = url.replace("84c12eca2c081f23c7bbda9e978f5456cdff75d3", "01911f9763ded999f87c746393ed3e53be3e3e5c").replace("2026-12-03.json", "2026-11-23.json")
+with urllib.request.urlopen(history_url) as response:
+    history = json.load(response)
+cases = []
+for call in [c for c in history if c["subject"] in ("exit:AES","exit:TJX")] + [audit]:
+    dossier = call["user"]
+    section = dossier.partition("HEADLINES (")[2].partition("ENTRY EVIDENCE")[0]
+    count = len(re.findall(r"^  \d+\.", section, re.M))
+    schema = obj(approved=dict(type="boolean"), source=enum(["headline","numbers","entry","none"]), evidence=integer(0,count), quote=string(300), reason=string(700))
+    cases.append((call["subject"] + ("-dec" if call is audit else "-nov"),audit["system"],dossier,schema))
 def run(model):
     for name, system, user, schema in cases:
         body = dict(model=model,temperature=0.2,max_tokens=2500,stream=False,
