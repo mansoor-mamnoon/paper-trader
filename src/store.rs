@@ -26,6 +26,9 @@ pub fn now() -> f64 {
 #[serde(default)]
 pub struct Position {
     pub symbol: String,
+    /// SEC issuer identity retained if the stock disappears from the ticker directory.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cik: Option<u64>,
     pub quantity: f64,
     /// Average price paid per share, before the fee.
     pub entry: f64,
@@ -276,6 +279,20 @@ impl Store {
             params![serde_json::to_string(&State::default())?],
         )?;
         Ok(Store { db })
+    }
+
+    /// Lock the same account snapshot used for discovery. A failed settlement rolls
+    /// back on drop, including trades and events already written by the broker.
+    pub fn begin_settlement(&self, expected: &State) -> Result<rusqlite::Transaction<'_>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.db,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        anyhow::ensure!(
+            self.load()? == *expected,
+            "account changed during market discovery; retry settlement"
+        );
+        Ok(tx)
     }
 
     pub fn begin(&self) -> Result<()> {

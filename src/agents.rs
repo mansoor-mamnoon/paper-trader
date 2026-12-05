@@ -194,12 +194,17 @@ fn money(value: f64) -> String {
 
 /// The numbers about a stock in one or two lines.
 pub fn facts_line(facts: &Facts) -> String {
-    let mut line = format!(
-        "Price ${:.2}, company worth {}. Latest session {}",
-        facts.price,
-        money(facts.market_cap),
-        signed(facts.change_1d)
-    );
+    let mut line = if facts.price > 0.0 {
+        format!("Price ${:.2}", facts.price)
+    } else {
+        "Current price unavailable".into()
+    };
+    if facts.market_cap > 0.0 {
+        let _ = write!(line, ", company worth {}", money(facts.market_cap));
+    }
+    if facts.price > 0.0 {
+        let _ = write!(line, ". Latest session {}", signed(facts.change_1d));
+    }
     if let Some(v) = facts.change_5d {
         let _ = write!(line, ", 5 sessions {}", signed(v));
     }

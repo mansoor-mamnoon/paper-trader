@@ -98,12 +98,23 @@ fn sell(
         realized_pnl: pnl,
         reason: order.reason.clone(),
     })?;
+    close_trade(store, position, bar_at, price, pnl, &order.reason)
+}
+
+fn close_trade(
+    store: &Store,
+    position: Position,
+    at: f64,
+    price: f64,
+    pnl: f64,
+    reason: &str,
+) -> Result<()> {
     store.trade(&Trade {
-        symbol: symbol.into(),
+        symbol: position.symbol,
         sector: position.sector,
         catalyst: position.catalyst,
         opened_at: position.opened_at,
-        closed_at: bar_at,
+        closed_at: at,
         entry: position.entry,
         exit: price,
         pnl,
@@ -113,7 +124,7 @@ fn sell(
             0.0
         },
         thesis: position.thesis,
-        exit_reason: order.reason.clone(),
+        exit_reason: reason.into(),
     })
 }
 
@@ -158,6 +169,59 @@ fn buy(
     })
 }
 
+fn redeem_cash_mergers(
+    store: &Store,
+    state: &mut State,
+    mergers: &[crate::cash_mergers::CashMerger],
+    at: f64,
+) -> Result<()> {
+    // Recognize verified consideration after processing historical opens. It becomes
+    // buying power for the next decision, never for an open that already passed.
+    for merger in mergers {
+        if merger.effective > at
+            || !state
+                .positions
+                .get(&merger.symbol)
+                .is_some_and(|p| p.opened_at < merger.effective)
+        {
+            continue;
+        }
+        let position = state
+            .positions
+            .remove(&merger.symbol)
+            .expect("eligible holding");
+        state.pending.remove(&merger.symbol);
+        // Unfilled buy instructions predate recognition. Let the manager allocate the
+        // new cash prospectively, even when the next run retries an older open.
+        for (symbol, _) in state.pending.iter().filter(|(_, o)| o.side == "BUY") {
+            store.event(
+                at,
+                "cancelled",
+                &format!("Unfilled buy of {symbol} expired before merger cash became available"),
+            )?;
+        }
+        state.pending.retain(|_, o| o.side != "BUY");
+        let proceeds = position.quantity * merger.price;
+        let pnl = proceeds - position.cost;
+        state.cash += proceeds;
+        state.realized_pnl += pnl;
+        let reason = format!(
+            "{} cash merger: {} shares at ${:.4}, ${proceeds:.2} credited. {}",
+            merger.symbol, position.quantity, merger.price, merger.filing
+        );
+        close_trade(
+            store,
+            position,
+            merger.effective,
+            merger.price,
+            pnl,
+            &reason,
+        )?;
+        store.event(at, "cash_merger", &reason)?;
+    }
+    Ok(())
+}
+
 /// Bring the account up to date with the market: apply corporate actions, fill queued orders
 /// at the first open after they were placed, mark every holding at its last close and add a
 /// point to the equity curve. `quotes` must cover holdings, queued orders and SPY.
@@ -167,10 +231,24 @@ pub fn settle(
     quotes: &BTreeMap<String, Quote>,
     at: f64,
 ) -> Result<()> {
+    settle_with_mergers(store, state, quotes, at, &[])
+}
+
+pub fn settle_with_mergers(
+    store: &Store,
+    state: &mut State,
+    quotes: &BTreeMap<String, Quote>,
+    at: f64,
+    mergers: &[crate::cash_mergers::CashMerger],
+) -> Result<()> {
     let held: Vec<String> = state.positions.keys().cloned().collect();
     for symbol in &held {
         if let Some(quote) = quotes.get(symbol) {
-            corporate_actions(store, state, symbol, quote, at)?;
+            let through = mergers
+                .iter()
+                .find(|m| &m.symbol == symbol)
+                .map_or(at, |m| at.min(m.effective));
+            corporate_actions(store, state, symbol, quote, through)?;
         }
     }
     let pending = std::mem::take(&mut state.pending);
@@ -180,6 +258,11 @@ pub fn settle(
         let opening = quotes
             .get(&symbol)
             .and_then(|q| opening_after(q, order.at))
+            .filter(|bar| {
+                !mergers
+                    .iter()
+                    .any(|m| m.symbol == symbol && bar.at >= m.effective)
+            })
             .map(|bar| (bar.at, bar.open));
         match (order.side.as_str(), opening) {
             ("SELL", Some((bar_at, open))) => sell(store, state, &symbol, &order, bar_at, open)?,
@@ -216,6 +299,7 @@ pub fn settle(
         }
     }
     state.pending = waiting;
+    redeem_cash_mergers(store, state, mergers, at)?;
     if state.cash.abs() < 1e-6 {
         state.cash = 0.0;
     }
@@ -380,6 +464,65 @@ mod tests {
             catalyst: "deal".into(),
             exit_checked: false,
         }
+    }
+
+    #[test]
+    fn missing_quote_then_verified_redemption_is_atomic_and_cannot_fund_an_earlier_open() {
+        let store = Store::open(":memory:").unwrap();
+        let mut state = State {
+            cash: 0.0,
+            ..State::default()
+        };
+        state
+            .positions
+            .insert("OLD".into(), held("OLD", 15.25, 230.0));
+        queue(
+            &mut state,
+            &[("OLD".into(), "sell".into())].into(),
+            &[("NEW".into(), buy_order(100.0, 1.0))].into(),
+            100.0,
+        );
+        let quotes = [("NEW".into(), quote(&[(190.0, 25.0, 25.0)]))].into();
+        settle(&store, &mut state, &quotes, 200.0).unwrap();
+        assert!(state.positions.contains_key("OLD"));
+        assert_eq!(state.cash, 0.0);
+        let merger = crate::cash_mergers::CashMerger {
+            symbol: "OLD".into(),
+            effective: 150.0,
+            price: 15.0,
+            filing: "SEC notice".into(),
+        };
+        store.save(&state).unwrap();
+        // A crash before commit must leave both the account and the trade history intact.
+        for commit in [false, true, true] {
+            let tx = store.begin_settlement(&state).unwrap();
+            settle_with_mergers(
+                &store,
+                &mut state,
+                &quotes,
+                300.0,
+                std::slice::from_ref(&merger),
+            )
+            .unwrap();
+            store.save(&state).unwrap();
+            if commit {
+                tx.commit().unwrap();
+            } else {
+                drop(tx);
+            }
+            state = store.load().unwrap();
+            if !commit {
+                assert!(state.positions.contains_key("OLD"));
+                assert_eq!(store.trades(10).unwrap().len(), 0);
+                assert_eq!(state.cash, 0.0);
+            }
+        }
+        assert_eq!(state.cash, 228.75);
+        assert_eq!(state.realized_pnl, -1.25);
+        assert_eq!(state.fees, 0.0);
+        assert!(state.positions.is_empty() && state.pending.is_empty());
+        assert_eq!(store.trades(10).unwrap().len(), 1);
+        assert_eq!(store.fill_count().unwrap(), 0);
     }
 
     #[test]

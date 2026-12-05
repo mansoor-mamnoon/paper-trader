@@ -8,6 +8,7 @@ pub mod agents;
 pub mod bench;
 pub mod broker;
 pub mod buzz;
+pub mod cash_mergers;
 pub mod config;
 pub mod desk;
 pub mod http;
