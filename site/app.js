@@ -174,7 +174,9 @@ function historyView(d) {
   const trades = d.trades || [];
   $("trades").innerHTML = trades.length ? `<table><thead><tr><th>Stock</th><th>Catalyst</th><th class="num">Return</th><th class="num">Held</th><th>Why sold</th></tr></thead><tbody>${trades.map((t) => `<tr><td><b class="mono">${esc(t.symbol)}</b></td><td>${esc(t.catalyst || "–")}</td><td class="num ${tone(t.return_pct)}">${pct(t.return_pct)}</td><td class="num">${Math.max(0, Math.round((t.closed_at - t.opened_at) / 86400))}d</td><td class="small">${esc(t.exit_reason)}</td></tr>`).join("")}</tbody></table>` : '<p class="muted small">No closed trades yet.</p>';
   const fills = d.fills || [];
-  $("fills").innerHTML = fills.length ? `<table><thead><tr><th>When</th><th>Side</th><th>Stock</th><th class="num">Shares</th><th class="num">Price</th><th class="num">P&amp;L</th></tr></thead><tbody>${fills.slice(0, 60).map((f) => `<tr><td>${when(f.at)}</td><td><span class="badge ${f.side.toLowerCase()}">${f.side}</span></td><td><b class="mono">${esc(f.symbol)}</b></td><td class="num">${f.quantity.toFixed(4)}</td><td class="num">${usd(f.price)}</td><td class="num ${tone(f.realized_pnl)}">${f.side === "SELL" ? usd(f.realized_pnl) : ""}</td></tr>`).join("")}</tbody></table>` : '<p class="muted small">No fills yet.</p>';
+  const nyTime = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const timestamp = (t) => t > 0 ? nyTime.format(t * 1000) : "–";
+  $("fills").innerHTML = fills.length ? `<table><thead><tr><th>Ordered (ET)</th><th>Filled (ET)</th><th>Side</th><th>Stock</th><th class="num">Shares</th><th class="num">Price</th><th class="num">P&amp;L</th></tr></thead><tbody>${fills.slice(0, 60).map((f) => `<tr><td>${timestamp(f.signal_at)}</td><td>${timestamp(f.at)}</td><td><span class="badge ${f.side.toLowerCase()}">${f.side}</span></td><td><b class="mono">${esc(f.symbol)}</b></td><td class="num">${f.quantity.toFixed(4)}</td><td class="num">${usd(f.price)}</td><td class="num ${tone(f.realized_pnl)}">${f.side === "SELL" ? usd(f.realized_pnl) : ""}</td></tr>`).join("")}</tbody></table>` : '<p class="muted small">No fills yet.</p>';
 }
 
 let callsLoaded = false;
@@ -201,6 +203,7 @@ function how(d) {
     "Purchases require a bullish case, a skeptic verdict of stands or weakened, and a supporting quotation matched to the cited headline or sector driver.",
     "Ordinary sales require a factual check with a supporting quotation. Failed checks retain the holding; position-count trims remain possible.",
     `Orders fill at the next open. Sales fill first, with ${(r.fee * 100).toFixed(1)}% fees and ${(r.slippage * 100).toFixed(1)}% adverse slippage each way.`,
+    "If a holding stops quoting, the broker checks SEC exchange notices for a cash merger. A verified redemption credits cash for future decisions and appears in closed trades.",
     "Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.",
   ].map((t) => `<li>${esc(t)}</li>`).join("");
   const sources = d.latest?.sources || [];

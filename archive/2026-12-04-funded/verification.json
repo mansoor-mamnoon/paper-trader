@@ -1,0 +1,49 @@
+{
+  "cash_before": 229.03673221864022,
+  "fills": [
+    {
+      "id": 62,
+      "at": 1796394600.0,
+      "signal_at": 1796334538.1022203,
+      "symbol": "CRWD",
+      "side": "BUY",
+      "quantity": 0.3611447668866119,
+      "price": 271.5269553222656,
+      "notional": 98.0605389832911,
+      "fee": 0.0980605389832911,
+      "realized_pnl": 0.0,
+      "reason": "Major AI security upgrades unveiled Nov 30 drove 13.5% surge on 1.8x volume and Reddit spike from 1 to 37, confirming fresh product-cycle catalyst with strong retail/institutional momentum; sector breadth 53% supports cybersecurity breakout"
+    },
+    {
+      "id": 63,
+      "at": 1796394600.0,
+      "signal_at": 1796334538.1022203,
+      "symbol": "NET",
+      "side": "BUY",
+      "quantity": 0.17693072879468835,
+      "price": 369.4875,
+      "notional": 65.37369265552742,
+      "fee": 0.06537369265552742,
+      "realized_pnl": 0.0,
+      "reason": "Cybersecurity sector surge on quantum encryption fears lifted Cloudflare 13.2% on 2.3x volume with Reddit mentions jumping 1 to 22, confirming broad-based institutional/retail momentum in verified software breakout"
+    },
+    {
+      "id": 64,
+      "at": 1796394600.0,
+      "signal_at": 1796334538.1022203,
+      "symbol": "QNT",
+      "side": "BUY",
+      "quantity": 1.216316312181616,
+      "price": 53.747279388427735,
+      "notional": 65.3736926555274,
+      "fee": 0.06537369265552741,
+      "realized_pnl": 0.0,
+      "reason": "NSA encryption threat warning and Big Tech post-quantum push triggered 27.6% gain on 4.1x volume, a verified policy catalyst with urgent demand signal; clean energy sector focus adds bipartisan infrastructure tailwind"
+    }
+  ],
+  "closing_equity": 1004.340454285824,
+  "closing_cash": 0.0,
+  "pending": {},
+  "calls": 69,
+  "problems": []
+}
