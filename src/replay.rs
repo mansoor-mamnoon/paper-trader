@@ -90,6 +90,16 @@ impl AsOf {
 }
 
 impl Feed for AsOf {
+    fn cash_mergers(
+        &self,
+        state: &crate::store::State,
+        quotes: &BTreeMap<String, Quote>,
+        day: &str,
+        at: f64,
+    ) -> crate::cash_mergers::Discovery {
+        crate::cash_mergers::discover(state, quotes, day, at.min(self.cutoff))
+    }
+
     fn listings(&self) -> Result<Vec<Listing>> {
         let mut rows = market::listings()?;
         // Only companies that could pass the screen need their history; the rest keep

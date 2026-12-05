@@ -32,6 +32,15 @@ use std::time::Instant;
 
 /// Where the day's data comes from. The live feed is the internet; tests use a fixture.
 pub trait Feed {
+    fn cash_mergers(
+        &self,
+        _state: &State,
+        _quotes: &BTreeMap<String, Quote>,
+        _day: &str,
+        _at: f64,
+    ) -> crate::cash_mergers::Discovery {
+        crate::cash_mergers::Discovery::default()
+    }
     fn listings(&self) -> Result<Vec<Listing>>;
     fn funds(&self) -> BTreeSet<String>;
     fn attention(&self) -> (BTreeMap<String, Attention>, Vec<SourceNote>);
@@ -48,6 +57,15 @@ pub trait Feed {
 pub struct Live;
 
 impl Feed for Live {
+    fn cash_mergers(
+        &self,
+        state: &State,
+        quotes: &BTreeMap<String, Quote>,
+        day: &str,
+        at: f64,
+    ) -> crate::cash_mergers::Discovery {
+        crate::cash_mergers::discover(state, quotes, day, at)
+    }
     fn listings(&self) -> Result<Vec<Listing>> {
         market::listings()
     }
@@ -598,22 +616,37 @@ pub fn run_with(
     let lap = Lap::quiet("data: daily bars");
     let (mut quotes, quote_errors) = feed.histories(&wanted);
     report.metrics.stages.push(lap.end());
+    let discovery = feed.cash_mergers(&state, &quotes, &day, at);
     for symbol in state.positions.keys() {
-        if let Some(error) = quote_errors.get(symbol) {
+        if let Some(error) = quote_errors.get(symbol)
+            && !discovery
+                .mergers
+                .iter()
+                .any(|merger| &merger.symbol == symbol)
+        {
             report
                 .problems
                 .push(format!("No prices for holding {symbol}: {error}"));
         }
     }
+    report.problems.extend(discovery.problems);
     let lap = Lap::quiet("books: settle and fill orders");
     let fills_before = store.fill_count()?;
-    store.begin()?;
+    let settlement = store.begin_settlement(&state)?;
     take_over(store, &mut state, at)?;
     audit_pending_exits(store, brain, &mut state, at)?;
     validate_pending(store, &mut state, at)?;
-    broker::settle(store, &mut state, &quotes, at)?;
+    broker::settle_with_mergers(store, &mut state, &quotes, at, &discovery.mergers)?;
+    for (symbol, cik) in discovery.identities {
+        if let Some(p) = state.positions.get_mut(&symbol) {
+            p.cik.get_or_insert(cik);
+        }
+    }
+    for merger in &discovery.mergers {
+        quotes.remove(&merger.symbol);
+    }
     store.save(&state)?;
-    store.commit()?;
+    settlement.commit()?;
     let new_fills = store.fills(store.fill_count()?.saturating_sub(fills_before))?;
     let trading = &mut report.metrics.trading;
     trading.fills = new_fills.len() as u64;

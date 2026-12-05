@@ -18,6 +18,8 @@ The latest November 23 replay used an evidence-first holding review. The manager
 
 Rust settles queued orders at the next session's open, applies fees and slippage, and updates the account. It screens US stocks using Reddit mentions, trending lists, price moves and trading volume. Eligible companies must be worth at least $5 billion, cost at least $3 a share and trade at least $25 million a day. Funds and other non-company securities are excluded.
 
+When a held stock loses its current quote, the desk checks SEC exchange-removal filings for an effective, immediate all-cash common-share merger. It records the redemption and its source, closes the position, and makes the proceeds available for new decisions after settling earlier orders. Ambiguous terms or unavailable filings leave the holding in the ledger for another check. The scheduled job uses the repository variable `SEC_CONTACT` to identify its SEC requests.
+
 FinBERT scores headline sentiment across the screened stocks and holdings. Twelve sector scouts write the newsbook, and a strategist selects up to three sectors with cited driver headlines. The research pool includes eight stocks from those sectors and four from the rest of the market.
 
 A classifier labels headlines. An analyst builds each stock's case from a cited headline or a bullish sector driver. A skeptic checks the case against the same evidence. The manager reviews every holding and chooses any purchases. Rust checks the decisions, queues orders for the next open and saves the account.

@@ -95,9 +95,19 @@ pub fn get(url: &str, timeout: Duration) -> Result<String> {
 }
 
 fn get_inner(url: &str, timeout: Duration) -> Result<String> {
+    let sec_agent;
+    let agent_name =
+        if url.starts_with("https://data.sec.gov/") || url.starts_with("https://www.sec.gov/") {
+            let contact = std::env::var("SEC_CONTACT")
+                .unwrap_or_else(|_| "https://github.com/mansoor-mamnoon/paper-trader".into());
+            sec_agent = format!("Paper Trader SEC research contact {contact}");
+            &sec_agent
+        } else {
+            AGENT
+        };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
-        .user_agent(AGENT)
+        .user_agent(agent_name)
         .build()
         .into();
     let text = agent
