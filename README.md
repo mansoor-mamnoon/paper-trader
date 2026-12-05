@@ -10,7 +10,7 @@ A $1,000 paper account that trades US stocks from news and market attention. NVI
 
 ## Latest decision review
 
-The latest November 23 replay used an evidence-first holding review. The manager kept AES, PANW, TJX and TTWO directly. Across four holdings it proposed zero sales, invoked zero exit checks and queued no orders. Equity closed at $909.97. The original session had two blocked proposals, and the preceding replay also had zero. [Decision review and replay comparisons](docs/SESSION-2026-11-23.md)
+The December 4 funded replay closed at **$1,004.34** with six holdings, $0 cash and no pending orders. The broker recognized $229.04 from the AES cash merger in the December 3 checkpoint. The original CRWD, NET and QNT buy instructions filled at the December 4 open. The desk then completed 69 model calls. [Verified fills and cash reconciliation](https://github.com/mansoor-mamnoon/paper-trader/blob/2533e7a/archive/2026-12-04-funded/verification.json) · [Archived original ledger and funded checkpoint](https://github.com/mansoor-mamnoon/paper-trader/tree/2533e7a/archive/2026-12-04-funded) · [November 23 decision review](docs/SESSION-2026-11-23.md)
 
 ## Daily process
 
