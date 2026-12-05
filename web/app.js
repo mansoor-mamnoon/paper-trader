@@ -201,6 +201,7 @@ function how(d) {
     "Purchases require a bullish case, a skeptic verdict of stands or weakened, and a supporting quotation matched to the cited headline or sector driver.",
     "Ordinary sales require a factual check with a supporting quotation. Failed checks retain the holding; position-count trims remain possible.",
     `Orders fill at the next open. Sales fill first, with ${(r.fee * 100).toFixed(1)}% fees and ${(r.slippage * 100).toFixed(1)}% adverse slippage each way.`,
+    "If a holding stops quoting, the broker checks SEC exchange notices for a cash merger. A verified redemption credits cash for future decisions and appears in closed trades.",
     "Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.",
   ].map((t) => `<li>${esc(t)}</li>`).join("");
   const sources = d.latest?.sources || [];
