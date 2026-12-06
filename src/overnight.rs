@@ -15,12 +15,17 @@ struct Session {
     end: i64,
 }
 
+/// First exchange overnight open, expressed in New York wall-clock time.
+pub const LAUNCH_LOCAL: chrono::NaiveDateTime = NaiveDate::from_ymd_opt(2026, 12, 6)
+    .unwrap()
+    .and_hms_opt(21, 0, 0)
+    .unwrap();
+
 impl Session {
     fn completed_this_morning(now: DateTime<Utc>) -> Option<Self> {
         let local = now.with_timezone(&New_York);
         let day = local.date_naive();
-        let first = NaiveDate::from_ymd_opt(2026, 12, 7)?;
-        if day < first
+        if local.naive_local() < LAUNCH_LOCAL
             || matches!(day.weekday(), Weekday::Sat | Weekday::Sun)
             || !(4 * 60..9 * 60 + 30).contains(&(local.hour() * 60 + local.minute()))
         {

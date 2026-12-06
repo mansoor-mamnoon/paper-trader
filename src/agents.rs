@@ -316,15 +316,7 @@ fn current_dossier(card: &Card, sector_note: Option<&SectorNote>, today: &str) -
         let _ = writeln!(out, "Sector driver source: {}", note.driver);
     }
     let _ = writeln!(out, "NUMBERS: {}", facts_line(&card.facts));
-    if let Some(o) = &card.facts.overnight {
-        let _ = writeln!(
-            out,
-            "OVERNIGHT RESEARCH: first to last observed price {:+.2}% across {} positive-volume five-minute bars. Coverage may be partial. Use as context only; the regular session provides execution prices.",
-            o.change_pct(),
-            o.bars
-        );
-    }
-
+    write_overnight(&mut out, card);
     let _ = write!(
         out,
         "HEADLINES (published on the day shown; the label and buzz score are the classifier's; FinBERT is a separate small model that scores each headline's tone from -1 to +1 and is a second opinion: a bullish label on a headline FinBERT reads as negative deserves a second look):\n{}",
@@ -374,6 +366,17 @@ pub fn dossier(card: &Card, sector_note: Option<&SectorNote>, today: &str) -> St
     out
 }
 
+fn write_overnight(out: &mut String, card: &Card) {
+    if let Some(o) = &card.facts.overnight {
+        let _ = writeln!(
+            out,
+            "OVERNIGHT RESEARCH: first to last observed price {:+.2}% across {} positive-volume five-minute bars. Coverage may be partial. Use as context only; the regular session provides execution prices.",
+            o.change_pct(),
+            o.bars
+        );
+    }
+}
+
 /// A stock in a few lines, as the manager reads it.
 pub fn summary(card: &Card) -> String {
     let mut out = format!(
@@ -383,6 +386,7 @@ pub fn summary(card: &Card) -> String {
         sectors::name_of(&card.sector),
         facts_line(&card.facts)
     );
+    write_overnight(&mut out, card);
     if let Some(holding) = &card.holding {
         let _ = writeln!(
             out,

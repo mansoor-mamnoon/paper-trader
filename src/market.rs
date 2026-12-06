@@ -5,7 +5,7 @@
 use crate::config::{MIN_DOLLAR_VOLUME, MIN_MARKET_CAP, MIN_PRICE};
 use crate::http;
 use anyhow::{Result, anyhow, bail};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveTime, Utc};
 use chrono_tz::America::New_York;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -357,11 +357,13 @@ pub fn parse_history(payload: &Value, open_day: chrono::NaiveDate) -> Result<Quo
         .enumerate()
     {
         let Some(at) = stamp.as_f64() else { continue };
-        let day = DateTime::<Utc>::from_timestamp(at as i64, 0)
+        let local = DateTime::<Utc>::from_timestamp(at as i64, 0)
             .ok_or_else(|| anyhow!("Bad timestamp"))?
-            .with_timezone(&New_York)
-            .date_naive();
-        if day >= open_day {
+            .with_timezone(&New_York);
+        if local.date_naive() >= open_day
+            || (local.naive_local() >= crate::overnight::LAUNCH_LOCAL
+                && local.time() != NaiveTime::from_hms_opt(9, 30, 0).unwrap())
+        {
             continue;
         }
         let pick = |k: &str| prices[k].get(i).and_then(Value::as_f64);
@@ -417,7 +419,7 @@ pub fn parse_history(payload: &Value, open_day: chrono::NaiveDate) -> Result<Quo
 pub fn history(symbol: &str) -> Result<Quote> {
     let ticker = http::encode(&symbol.replace('.', "-"));
     let url = format!(
-        "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=3mo&interval=1d&events=div%2Csplits"
+        "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=3mo&interval=1d&includePrePost=false&events=div%2Csplits"
     );
     let payload: Value = serde_json::from_str(&http::get_retry(&url, Duration::from_secs(20), 2)?)?;
     parse_history(&payload, first_open_day(Utc::now()))
@@ -578,6 +580,16 @@ mod tests {
         )
         .unwrap();
         assert!(midday.last().unwrap().at < monday_open);
+    }
+
+    #[test]
+    fn an_overnight_timestamp_cannot_become_a_regular_open() {
+        let end = utc("2026-12-07T14:30:00Z");
+        let mut sample = payload(60, end.timestamp() as f64);
+        let overnight = utc("2026-12-07T02:00:00Z").timestamp();
+        sample["chart"]["result"][0]["timestamp"][59] = json!(overnight);
+        let quote = parse_history(&sample, end.date_naive().succ_opt().unwrap()).unwrap();
+        assert!(quote.bars.iter().all(|b| b.at != overnight as f64));
     }
 
     #[test]

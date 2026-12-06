@@ -197,7 +197,11 @@ fn run(db: &str, output: &str, force: bool, minutes: f64, as_of: Option<&str>) -
     let snapshot = paper_trader::overnight::load(
         std::path::Path::new(output),
         chrono::DateTime::from_timestamp(decision_at as i64, 0).unwrap_or(now),
-    )?;
+    )
+    .unwrap_or_else(|error| {
+        eprintln!("Skipping unavailable overnight research: {error}");
+        None
+    });
     let result = desk::run_with_snapshot(
         &store,
         brain.as_ref().map(|b| b as &dyn Brain),
