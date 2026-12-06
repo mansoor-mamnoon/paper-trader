@@ -71,6 +71,8 @@ pub fn bullish_labels() -> Vec<&'static str> {
 /// What the tape and the crowd say about one stock.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Facts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overnight: Option<crate::overnight::Observation>,
     /// Most recent dated bars, newest first, for distinguishing calendar and trading days.
     #[serde(default)]
     pub session_dates: Vec<String>,
@@ -314,6 +316,15 @@ fn current_dossier(card: &Card, sector_note: Option<&SectorNote>, today: &str) -
         let _ = writeln!(out, "Sector driver source: {}", note.driver);
     }
     let _ = writeln!(out, "NUMBERS: {}", facts_line(&card.facts));
+    if let Some(o) = &card.facts.overnight {
+        let _ = writeln!(
+            out,
+            "OVERNIGHT RESEARCH: first to last observed price {:+.2}% across {} positive-volume five-minute bars. Coverage may be partial. Use as context only; the regular session provides execution prices.",
+            o.change_pct(),
+            o.bars
+        );
+    }
+
     let _ = write!(
         out,
         "HEADLINES (published on the day shown; the label and buzz score are the classifier's; FinBERT is a separate small model that scores each headline's tone from -1 to +1 and is a second opinion: a bullish label on a headline FinBERT reads as negative deserves a second look):\n{}",

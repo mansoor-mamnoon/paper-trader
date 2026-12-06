@@ -245,9 +245,11 @@ fn facts(
     quote: Option<&Quote>,
     attention: Option<&Attention>,
     score: f64,
+    overnight: Option<crate::overnight::Observation>,
 ) -> Facts {
     let seen = attention.cloned().unwrap_or_default();
     Facts {
+        overnight,
         session_dates: quote
             .into_iter()
             .flat_map(|q| q.bars.iter().rev().take(8))
@@ -576,6 +578,18 @@ pub fn run_with(
     feed: &dyn Feed,
     at: f64,
     minutes: f64,
+) -> Result<Report> {
+    run_with_snapshot(store, brain, reader, feed, at, minutes, None)
+}
+
+pub fn run_with_snapshot(
+    store: &Store,
+    brain: Option<&dyn Brain>,
+    reader: Option<&dyn Reader>,
+    feed: &dyn Feed,
+    at: f64,
+    minutes: f64,
+    snapshot: Option<&crate::overnight::Snapshot>,
 ) -> Result<Report> {
     let started = Instant::now();
     let session = chrono::DateTime::from_timestamp(at as i64, 0).unwrap_or_default();
@@ -939,6 +953,7 @@ pub fn run_with(
                 quotes.get(symbol),
                 attention.get(symbol),
                 scores.get(symbol.as_str()).copied().unwrap_or(0.0),
+                snapshot.and_then(|s| s.observations.get(symbol)).cloned(),
             ),
             headlines,
             holding: match position {

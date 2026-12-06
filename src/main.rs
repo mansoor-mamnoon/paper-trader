@@ -28,6 +28,11 @@ enum Cli {
         #[arg(long)]
         as_of: Option<String>,
     },
+    /// Capture the completed overnight session for the desk watchlist
+    Overnight {
+        #[arg(long)]
+        output: String,
+    },
     /// Write the dashboard data from the database without running the desk
     Export {
         #[arg(long)]
@@ -82,6 +87,9 @@ fn main() -> Result<()> {
             minutes,
             as_of,
         } => run(&db, &output, force, minutes, as_of.as_deref()),
+        Cli::Overnight { output } => {
+            paper_trader::overnight::capture(std::path::Path::new(&output), chrono::Utc::now())
+        }
         Cli::Export { db, output } => {
             let store = Store::open(&db)?;
             println!("{}", site::export(&store, &output)?);
@@ -185,15 +193,21 @@ fn run(db: &str, output: &str, force: bool, minutes: f64, as_of: Option<&str>) -
             None
         }
     };
-    let result = desk::run_with(
+    let decision_at = cutoff.unwrap_or_else(store::now);
+    let snapshot = paper_trader::overnight::load(
+        std::path::Path::new(output),
+        chrono::DateTime::from_timestamp(decision_at as i64, 0).unwrap_or(now),
+    )?;
+    let result = desk::run_with_snapshot(
         &store,
         brain.as_ref().map(|b| b as &dyn Brain),
         finbert
             .as_ref()
             .map(|m| m as &dyn paper_trader::sentiment::Reader),
         feed,
-        cutoff.unwrap_or_else(store::now),
+        decision_at,
         minutes,
+        snapshot.as_ref(),
     );
     drop(brain);
     let summary = site::export(&store, output)?;

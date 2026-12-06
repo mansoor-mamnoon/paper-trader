@@ -161,6 +161,73 @@ pub fn collect(now: DateTime<Utc>, symbols: &[String]) -> Result<Option<Snapshot
     }))
 }
 
+/// Save the morning watchlist alongside the dashboard data. This job never opens the ledger.
+pub fn capture(output: &std::path::Path, now: DateTime<Utc>) -> Result<()> {
+    let Some(session) = Session::completed_this_morning(now) else {
+        println!("Outside the post-launch overnight research window.");
+        return Ok(());
+    };
+    let dir = output.join("api/overnight");
+    let path = dir.join(format!("{}.json", session.day));
+    // Keep the first published view immutable for point-in-time replay.
+    if path.exists() {
+        println!("Overnight snapshot already published.");
+        return Ok(());
+    }
+    let state: Value = serde_json::from_slice(&std::fs::read(output.join("api/state.json"))?)?;
+    let mut symbols = std::collections::BTreeSet::new();
+    for rows in [&state["positions"], &state["latest"]["cards"]] {
+        for row in rows.as_array().context("missing dashboard watchlist")? {
+            symbols.insert(row["symbol"].as_str().context("missing ticker")?.to_owned());
+        }
+    }
+    symbols.extend(
+        state["pending"]
+            .as_object()
+            .context("missing orders")?
+            .keys()
+            .cloned(),
+    );
+    let Some(mut snapshot) = collect(now, &symbols.into_iter().collect::<Vec<_>>())? else {
+        println!("Nasdaq has not confirmed an overnight session for this trade date.");
+        return Ok(());
+    };
+    ensure!(
+        !snapshot.observations.is_empty(),
+        "no positive-volume overnight bars available; retry later"
+    );
+    snapshot.observed_at = Utc::now().timestamp();
+    std::fs::create_dir_all(&dir)?;
+    let temp = path.with_extension("tmp");
+    std::fs::write(&temp, serde_json::to_vec(&snapshot)?)?;
+    std::fs::rename(temp, path)?;
+    println!(
+        "Published observations for {} of {} symbols.",
+        snapshot.observations.len(),
+        snapshot.requested
+    );
+    Ok(())
+}
+
+/// Only read evidence archived by the decision cutoff for this exact session.
+pub fn load(output: &std::path::Path, at: DateTime<Utc>) -> Result<Option<Snapshot>> {
+    let day = crate::market::day_of(crate::market::last_settled(at).timestamp() as f64);
+    let path = output.join("api/overnight").join(format!("{day}.json"));
+    let body = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let snapshot: Snapshot = serde_json::from_slice(&body)?;
+    Ok((snapshot.day == day
+        && snapshot.observed_at <= at.timestamp()
+        && Session::completed_this_morning(
+            DateTime::from_timestamp(snapshot.observed_at, 0).context("bad snapshot time")?,
+        )
+        .is_some_and(|s| s.day.to_string() == day))
+    .then_some(snapshot))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
