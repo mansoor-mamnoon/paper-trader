@@ -33,6 +33,14 @@ A classifier labels headlines. An analyst builds each stock's case from a cited 
 - Sales fill before purchases, with a 0.1% fee and 0.2% adverse slippage on each side.
 - Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.
 
+## Overnight trading hours
+
+Nasdaq and NYSE Arca scheduled 23/5 equities trading to start Sunday, December 6, 2026 at **9 p.m. New York time** (6 p.m. Pacific). The new overnight session runs from 9 p.m. to 4 a.m. before a trading day. The 8–9 p.m. ET pause, weekends, and exchange holidays still apply. [Nasdaq launch notice](https://www.nasdaqtrader.com/TraderNews.aspx?id=ETA2026-77)
+
+Paper Trader keeps purchases and sales at the next regular opening auction, normally 9:30 a.m. ET. FINRA describes thinner overnight liquidity and wider spreads. The desk's five-minute price bars measure activity and cannot establish a bid, ask, or fillable size. [FINRA guidance](https://syndication.finra.org/content/extended-hours-trading-know-facts-0)
+
+The morning research job first becomes eligible **Monday, December 7 at 4:17 a.m. ET**, after the first overnight session ends. It checks Nasdaq's 23/5 enablement, business day, trade date, and preceding 9 p.m. start before querying Yahoo Finance. It collects positive-volume five-minute bars for holdings, pending orders, and the previous desk's research list. The Stock research tab shows the first and last observed prices and coverage. The evening desk can use the archived observations for the matching date. Missing data leaves the normal daily strategy in place. A 6:17 a.m. ET retry covers a missed or empty first collection.
+
 ## Models and memory
 
 | Work | Model | Runtime |
