@@ -1,0 +1,51 @@
+name: Overnight research
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4,6 * * 1-5'
+      timezone: America/New_York
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: stock-account
+  cancel-in-progress: false
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: account
+          path: account
+      - name: Check morning window and existing snapshot
+        id: window
+        env:
+          TZ: America/New_York
+        run: |
+          day=$(date +%F)
+          time=$(date +%H%M)
+          if [[ "$day" < 2026-12-07 || $(date +%u) -gt 5 || "$time" < 0400 || "$time" > 0929 ]]; then exit 0; fi
+          if [[ ! -s "account/site/api/overnight/$day.json" ]]; then echo "due=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.window.outputs.due == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.window.outputs.due == 'true'
+      - name: Confirm session and collect observed prices
+        if: steps.window.outputs.due == 'true'
+        run: cargo run --locked -- overnight --output account/site
+      - name: Save and publish research
+        if: steps.window.outputs.due == 'true'
+        working-directory: account
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -z "$(git status --porcelain -- site/api/overnight)" ]]; then exit 0; fi
+          git config user.name 'paper-trader[bot]'
+          git config user.email 'paper-trader@users.noreply.github.com'
+          git add -- site/api/overnight
+          git commit -m 'Record completed overnight research session'
+          git push origin HEAD:account
+          gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
