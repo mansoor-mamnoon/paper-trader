@@ -133,11 +133,29 @@ function newsbook(d) {
 
 function factsLine(f) {
   const bits = [`${pct(f.change_1d)} today`];
+  if (f.overnight) bits.push(`${pct(100 * (f.overnight.last_close / f.overnight.first_open - 1))} across observed overnight bars`);
   if (f.change_5d != null) bits.push(`${pct(f.change_5d)} 5d`);
   if (f.relative_volume != null) bits.push(`volume ${f.relative_volume.toFixed(1)}x`);
   if (f.reddit) bits.push(`Reddit ${f.reddit} (was ${f.reddit_before})`);
   if (f.trending?.length) bits.push("trending on " + f.trending.join(", "));
   return bits.join(" · ");
+}
+
+async function overnightResearch() {
+  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York" }).format(new Date());
+  if (day < "2026-12-07") return;
+  try {
+    const response = await fetch(`api/overnight/${day}.json`, { cache: "no-store" });
+    if (!response.ok) return;
+    const snapshot = await response.json();
+    if (snapshot.day !== day) return;
+    const rows = Object.entries(snapshot.observations).map(([symbol, o]) =>
+      [esc(symbol), usd(o.first_open), usd(o.last_close), pct(100 * (o.last_close / o.first_open - 1)), o.bars]);
+    if (!rows.length) return;
+    $("overnight").innerHTML = `<h2>Overnight research · ${esc(day)}</h2><p class="small muted">Observed five-minute bars with reported volume, 9 p.m. to 4 a.m. ET. Data available for ${rows.length} of ${snapshot.requested} watchlist symbols.</p>` +
+      table(["Stock", "First observed open", "Last observed close", "Move", "Bars"], rows);
+    $("overnight").hidden = false;
+  } catch { /* The morning snapshot is optional. */ }
 }
 
 function desk(d) {
@@ -204,6 +222,7 @@ function how(d) {
     "Ordinary sales require a factual check with a supporting quotation. Failed checks retain the holding; position-count trims remain possible.",
     `Orders fill at the next open. Sales fill first, with ${(r.fee * 100).toFixed(1)}% fees and ${(r.slippage * 100).toFixed(1)}% adverse slippage each way.`,
     "If a holding stops quoting, the broker checks SEC exchange notices for a cash merger. A verified redemption credits cash for future decisions and appears in closed trades.",
+    "Overnight observations inform research. Approved buys and sales fill at the next regular opening auction, normally 9:30 a.m. New York time.",
     "Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.",
   ].map((t) => `<li>${esc(t)}</li>`).join("");
   const sources = d.latest?.sources || [];
@@ -300,6 +319,7 @@ async function main() {
   }
   for (const s of DATA.desk.sectors) SECTOR_NAMES[s.id] = s.name;
   for (const c of DATA.latest?.cards || []) CARD_SECTOR[c.symbol] = c.sector;
+  void overnightResearch();
   stats(DATA); chart(DATA.equity || []); holdings(DATA); pending(DATA); today(DATA);
   newsbook(DATA); desk(DATA); historyView(DATA); ops(DATA); how(DATA);
   if (!$("notice").hidden) return;
