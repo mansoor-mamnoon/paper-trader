@@ -219,7 +219,7 @@ pub struct EquityPoint {
 /// The open database.
 #[derive(Debug)]
 pub struct Store {
-    db: Connection,
+    pub(crate) db: Connection,
 }
 
 impl Store {
@@ -260,6 +260,7 @@ impl Store {
                 id INTEGER PRIMARY KEY, symbol TEXT, sector TEXT, catalyst TEXT, opened_at REAL,
                 closed_at REAL, entry REAL, exit REAL, pnl REAL, return_pct REAL, thesis TEXT,
                 exit_reason TEXT);
+            CREATE TABLE IF NOT EXISTS predictions(day TEXT,symbol TEXT,start TEXT,end TEXT,probability REAL,target INTEGER,control INTEGER,forecast TEXT,excess REAL,PRIMARY KEY(day,symbol));
             CREATE TABLE IF NOT EXISTS reports (day TEXT PRIMARY KEY, at REAL, body TEXT);",
         )?;
         let has_speed: bool = db

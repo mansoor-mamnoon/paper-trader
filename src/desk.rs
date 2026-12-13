@@ -658,6 +658,7 @@ pub fn run_with_snapshot(
     let mut wanted: BTreeSet<String> = ranked.iter().map(|b| b.listing.symbol.clone()).collect();
     wanted.extend(state.positions.keys().cloned());
     wanted.extend(state.pending.keys().cloned());
+    wanted.extend(crate::outcomes::due(store, &day)?);
     wanted.insert("SPY".into());
     let lap = Lap::quiet("data: daily bars");
     let (mut quotes, quote_errors) = feed.histories(&wanted);
@@ -680,6 +681,7 @@ pub fn run_with_snapshot(
     let fills_before = store.fill_count()?;
     let windows = feed.windows(&state);
     let settlement = store.begin_settlement(&state)?;
+    crate::outcomes::score(store, &day, &quotes)?;
     take_over(store, &mut state, at)?;
     audit_pending_exits(store, brain, &mut state, at)?;
     validate_pending(store, &mut state, at)?;
@@ -1362,6 +1364,7 @@ pub(crate) fn finish(
         }
         store.clear_calls(&report.day)?;
     }
+    crate::outcomes::record(store, &report)?;
     store.record_calls(&report.day, &calls)?;
     store.put_report(&report.day, report.at, &serde_json::to_string(&report)?)?;
     store.save(state)?;

@@ -68,6 +68,8 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
             "engine": state.engine,
         },
         "positions": state.positions.values().collect::<Vec<_>>(),
+        "funding":{"settled":state.funding.settled(state.cash),"proceeds":state.funding.proceeds,"locked":state.funding.locked},
+        "outcomes":crate::outcomes::summary(store)?,
         "pending": state.pending,
         "equity": store.equity_curve()?,
         "latest": latest,

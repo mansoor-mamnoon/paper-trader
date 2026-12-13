@@ -21,6 +21,7 @@ pub mod market;
 pub mod metrics;
 pub mod models;
 pub mod news;
+pub mod outcomes;
 pub mod overnight;
 pub mod parallel;
 pub mod portfolio;
