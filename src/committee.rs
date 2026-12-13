@@ -290,7 +290,7 @@ pub fn decide(brain: &dyn Brain, state: &mut State, report: &mut Report) -> Resu
     report.note = response["note"].as_str().unwrap_or_default().into();
     r.plan = Some(plan);
     state.decided_session.clone_from(day);
-    Ok(())
+    crate::verify::check_targets(state, report)
 }
 
 #[cfg(test)]
@@ -311,6 +311,7 @@ mod tests {
             Position {
                 symbol: "OLD".into(),
                 market_value: 1000.,
+                quantity: 10.,
                 ..Position::default()
             },
         );

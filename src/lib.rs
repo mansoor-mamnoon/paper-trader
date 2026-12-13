@@ -35,3 +35,4 @@ pub mod sentiment;
 pub mod site;
 pub mod store;
 pub mod tune;
+pub mod verify;

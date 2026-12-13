@@ -1,0 +1,130 @@
+//! Read-only validation shared by archived and current decisions.
+use crate::{
+    committee,
+    desk::Report,
+    models::Agent,
+    portfolio::{MAX_NAMES, NAME, SECTOR, TOTAL},
+    store::{State, Store},
+};
+use anyhow::{Context, Result, ensure};
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn read(path: &str) -> Result<Store> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    ensure!(
+        db.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))? == "ok",
+        "database integrity failure"
+    );
+    Ok(Store { db })
+}
+
+pub fn check_targets(state: &State, r: &Report) -> Result<()> {
+    let plan = r.research.plan.as_ref().context("no portfolio plan")?;
+    let mut names = BTreeSet::new();
+    let mut totals = BTreeMap::new();
+    let mut orders = BTreeSet::new();
+    let mut invested = 0;
+    let mut funded = 0;
+    for t in &plan.targets {
+        let s = &t.choice.symbol;
+        ensure!(
+            names.insert(s) && s != "SPY" && t.target_bps <= NAME,
+            "invalid or duplicate stock {s}"
+        );
+        let sector = totals.entry(&t.sector).or_insert(0);
+        *sector += t.target_bps;
+        ensure!(*sector <= SECTOR, "sector exceeds cap");
+        invested += t.target_bps;
+        funded += usize::from(t.target_bps > 0);
+        if t.target_bps != t.current_bps || t.action == "EXIT" {
+            orders.insert(s);
+            let o = state.pending.get(s).context("missing order")?;
+            ensure!(
+                o.at == r.at && o.target_bps == Some(t.target_bps) && o.sector == t.sector,
+                "order mismatch for {s}"
+            );
+            if t.target_bps > t.current_bps {
+                ensure!(
+                    o.side == "BUY" && committee::supported(r, s, o),
+                    "unsupported purchase of {s}"
+                );
+            } else {
+                ensure!(
+                    o.side == "SELL" && o.exit_checked && state.positions.contains_key(s),
+                    "unsupported sale of {s}"
+                );
+            }
+        }
+    }
+    ensure!(
+        state.positions.keys().all(|s| names.contains(s)),
+        "unreviewed holding"
+    );
+    ensure!(
+        orders.len() == state.pending.len(),
+        "unexpected extra orders"
+    );
+    ensure!(
+        funded <= MAX_NAMES && invested + plan.cash_bps == TOTAL,
+        "invalid target totals"
+    );
+    ensure!(
+        state.cash >= -1e-8
+            && state.equity().is_finite()
+            && state.positions.values().all(|p| p.quantity > 0.),
+        "invalid ledger"
+    );
+    Ok(())
+}
+
+pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> Result<Value> {
+    let db = read(path)?;
+    let state = db.load()?;
+    let (day, body) = db.reports(1)?.pop().context("missing report")?;
+    let r: Report = serde_json::from_str(&body)?;
+    ensure!(
+        expected.is_none_or(|d| day == d) && r.day == day && state.decided_session == day,
+        "session mismatch"
+    );
+    check_targets(&state, &r)?;
+    let calls = db.calls(&day)?;
+    let mut providers = BTreeMap::new();
+    for a in Agent::ALL {
+        let models: BTreeSet<_> = calls
+            .iter()
+            .filter(|c| c.agent == a.name() && c.ok)
+            .map(|c| &c.model)
+            .collect();
+        ensure!(
+            !models.is_empty() || a == Agent::Classifier,
+            "missing successful {} call",
+            a.name()
+        );
+        providers.insert(a.name(), models);
+    }
+    if let Some(original) = previous {
+        let prior = read(original)?;
+        let old = prior.load()?;
+        ensure!(
+            state.positions == old.positions
+                && state.cash == old.cash
+                && state.fees == old.fees
+                && state.realized_pnl == old.realized_pnl
+                && state.last_at == old.last_at
+                && state.funding == old.funding,
+            "balance changed in redecision"
+        );
+        ensure!(
+            db.fills(db.fill_count()?)? == prior.fills(prior.fill_count()?)?
+                && db.equity_curve()? == prior.equity_curve()?
+                && db.trades(1_000_000)? == prior.trades(1_000_000)?,
+            "history changed in redecision"
+        );
+    }
+    Ok(
+        json!({"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
+        "forecast_count":r.research.forecasts.len(),"problems":r.problems,"plan":r.research.plan}),
+    )
+}

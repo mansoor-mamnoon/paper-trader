@@ -2441,6 +2441,10 @@ mod tests {
         });
         let friday = crate::execution::date(AT);
         let report = run(&db, Some(&model), &Tape { day: friday }, AT, 0.).unwrap();
+        crate::verify::check_targets(&db.load().unwrap(), &report).unwrap();
+        let mut untrusted = db.load().unwrap();
+        untrusted.pending.values_mut().next().unwrap().target_bps = Some(2000);
+        assert!(crate::verify::check_targets(&untrusted, &report).is_err());
         assert_eq!(report.research.plan.unwrap().cash_bps, 0);
         assert_eq!(db.load().unwrap().pending.len(), 12);
         assert_eq!(db.fill_count().unwrap(), 0);

@@ -37,6 +37,15 @@ enum Cli {
         #[arg(long)]
         day: String,
     },
+    /// Audit the latest target book and optionally compare a pre-rerun database
+    Verify {
+        #[arg(long)]
+        db: String,
+        #[arg(long)]
+        day: Option<String>,
+        #[arg(long)]
+        previous: Option<String>,
+    },
     /// Capture the completed overnight session for the desk watchlist
     Overnight {
         #[arg(long)]
@@ -105,6 +114,13 @@ fn main() -> Result<()> {
             println!(
                 "{}",
                 json!({"account":summary,"plan":report.research.plan,"problems":report.problems})
+            );
+            Ok(())
+        }
+        Cli::Verify { db, day, previous } => {
+            println!(
+                "{}",
+                paper_trader::verify::validate(&db, day.as_deref(), previous.as_deref())?
             );
             Ok(())
         }
