@@ -294,6 +294,66 @@ mod tests {
     use crate::store::Order;
 
     #[test]
+    fn regular_window_rejects_funds_wrong_dates_and_empty_bars() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        let mut tape = serde_json::json!({"chart":{"result":[{
+            "meta":{"currency":"USD","instrumentType":"EQUITY"},
+            "timestamp":[timestamp(day,30),timestamp(day,35),timestamp(day,45)],
+            "indicators":{"quote":[{"open":[5.,10.,15.],"volume":[5.,0.,1.]}]}
+        }]}});
+        let p = parse(&tape, day).unwrap();
+        assert!(p.sell.is_none());
+        assert_eq!(p.buy, Some(15.));
+        assert!(parse(&tape, calendar::next(day)).unwrap().buy.is_none());
+        tape["chart"]["result"][0]["meta"]["instrumentType"] = serde_json::json!("ETF");
+        assert!(parse(&tape, day).is_none());
+    }
+    #[test]
+    fn missing_sale_cannot_create_buying_power_and_whole_orders_cannot_round_up() {
+        let db = Store::open(":memory:").unwrap();
+        let fri = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let mon = calendar::next(fri);
+        let mut s = State {
+            cash: 5.,
+            ..State::default()
+        };
+        s.positions.insert(
+            "OLD".into(),
+            Position {
+                symbol: "OLD".into(),
+                quantity: 5.,
+                cost: 500.,
+                market_value: 500.,
+                ..Position::default()
+            },
+        );
+        for (symbol, side, bps) in [("OLD", "SELL", 0), ("NEW", "BUY", 1500)] {
+            s.pending.insert(
+                symbol.into(),
+                Order {
+                    at: timestamp(fri, 50) as f64,
+                    side: side.into(),
+                    target_bps: Some(bps),
+                    ..Order::default()
+                },
+            );
+        }
+        let w = Window {
+            sell: None,
+            buy: Some(100.),
+            whole_only: true,
+        };
+        let prices = [("OLD".into(), w), ("NEW".into(), w)].into();
+        execute(&db, &mut s, &prices, timestamp(fri, 55) as f64).unwrap();
+        assert_eq!(s.pending.len(), 2);
+        execute(&db, &mut s, &prices, timestamp(mon, 55) as f64).unwrap();
+        assert!(s.pending.is_empty());
+        assert_eq!(db.events(10).unwrap().len(), 2);
+        assert_eq!(db.fill_count().unwrap(), 0);
+        assert_eq!(s.cash, 5.);
+        assert_eq!(s.positions["OLD"].quantity, 5.);
+    }
+    #[test]
     fn rotate_after_confirmed_partial_sale_and_lock_unsettled_quantity() {
         let db = Store::open(":memory:").unwrap();
         let friday = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();

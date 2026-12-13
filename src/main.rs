@@ -280,6 +280,10 @@ fn run(db: &str, output: &str, force: bool, minutes: f64, as_of: Option<&str>) -
     let summary = site::export(&store, output)?;
     match result {
         Ok(report) => {
+            anyhow::ensure!(
+                report.research.plan.is_some(),
+                "settlement saved but no portfolio decision completed"
+            );
             println!(
                 "{}",
                 json!({
