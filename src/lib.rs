@@ -15,6 +15,7 @@ pub mod config;
 pub mod desk;
 pub mod execution;
 pub mod fundamentals;
+pub mod graphics;
 pub mod http;
 pub mod llm;
 pub mod market;

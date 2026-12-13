@@ -2,12 +2,11 @@
 //! newsbook, the journal and the trades, plus one transcript file per day.
 
 use crate::agents::CATALYSTS;
-use crate::config::{
-    FEE, MAX_POSITIONS, MAX_WEIGHT, MIN_DOLLAR_VOLUME, MIN_MARKET_CAP, MIN_PRICE, SLIP, START_CASH,
-};
+use crate::config::{MIN_DOLLAR_VOLUME, MIN_MARKET_CAP, MIN_PRICE, START_CASH};
 use crate::models::{Agent, MODELS, model_for};
 use crate::sectors::SECTORS;
 use crate::store::{Store, days_before};
+use crate::{graphics, portfolio};
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::fs;
@@ -91,12 +90,18 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
             "catalysts": CATALYSTS.iter().map(|(l, m)| json!({"label": l, "meaning": m})).collect::<Vec<_>>(),
         },
         "rules": {
-            "max_positions": MAX_POSITIONS, "fee": FEE, "slippage": SLIP,
+            "min_positions":portfolio::MIN_NAMES,"max_positions":portfolio::MAX_NAMES, "fee":0., "slippage":crate::execution::SLIPPAGE,
+            "max_sector":f64::from(portfolio::SECTOR)/10000., "mix":portfolio::MIX,
             "min_market_cap": MIN_MARKET_CAP, "min_price": MIN_PRICE,
             "min_dollar_volume": MIN_DOLLAR_VOLUME, "start_cash": START_CASH,
-            "max_weight": MAX_WEIGHT,
+            "max_weight":f64::from(portfolio::NAME)/10000.,
         },
     });
+    write_atomic(&root.join("account.svg"), &graphics::snapshot(&state, &day))?;
+    if latest["research"]["plan"].is_object() {
+        let plan: portfolio::Plan = serde_json::from_value(latest["research"]["plan"].clone())?;
+        write_atomic(&root.join("allocation.svg"), &graphics::allocation(&plan))?;
+    }
     write_atomic(&root.join("api/state.json"), &serde_json::to_string(&body)?)?;
     if !day.is_empty() {
         let calls = store.calls(&day)?;
