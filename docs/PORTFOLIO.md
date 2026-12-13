@@ -9,4 +9,26 @@ The production desk works in New York exchange sessions. SPY is a reference seri
 5. Persist forecasts before outcomes. Measure proposed and skipped names against SPY over the next five sessions. Keep a benchmark and a simple mechanical comparison separate from the funded book.
 6. Publish the same versioned report to the account branch and dashboard. Preserve each historical decision before re-running it. A Friday rerun may change Monday orders, never Friday fills or prior equity.
 
+## Modules and checkpoints
+
+| Component | Responsibility |
+|---|---|
+| `desk.rs` and `redecision.rs` | Live daily research and an isolated repeat of the latest saved session |
+| `fundamentals.rs` and `committee.rs` | Match fiscal periods, check filing dates, collect independent forecasts, review the full proposed book |
+| `portfolio.rs` | Normalize positive preferences within sleeves, then distribute remaining basis points subject to portfolio limits |
+| `calendar.rs` and `execution.rs` | Set regular trading windows and settlement dates, apply partial sales, track restricted purchases |
+| `broker.rs` and `store.rs` | Value positions, reconcile corporate events and persist accounting and research checkpoints |
+| `outcomes.rs` and `verify.rs` | Score matured forecasts and independently validate the order book against its report |
+| `graphics.rs` and `site.rs` | Write SVG graphics, dashboard state and transcript data from one account revision |
+
+### Order lifecycle
+
+A target is an instruction for one session. Its signal time binds it to a specific report. For an increase, recompute eligibility from that report before using any later price. An execution updates cash, position quantities, cost and the fill journal together. A price gap or restriction may reduce the final quantity. Missing trade windows result in explicit expiry events. A subsequent ballot can reconsider the same company.
+
+Daily valuation and the previous order batch commit before model research. A completed ballot records `decided_session` separately. If the decision fails, scheduled retries resume from the saved book. No target should be backdated to a window that elapsed during live inference.
+
+### Replay and publication
+
+The scheduled account job can repeat its latest saved decision with `repeat_day`. It archives the prior SQLite file and checks an independent copy before promotion. The separate experimental replay job only uploads an artifact. A normal export writes `api/state.json`, dated model calls, `account.svg` and, when a plan exists, `allocation.svg`. The published site shares the same architecture SVG as the README.
+
 The broker is a paper approximation. Execution prices, fractional eligibility and cash availability can differ from an individual account. A short observation period cannot establish an investing edge.
