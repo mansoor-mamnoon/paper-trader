@@ -1,0 +1,217 @@
+//! Repeat the latest evening decision from recorded company files and news.
+//! No order settlement, current listing, current attention, or weekend price requests.
+use crate::{
+    agents::{self, Card, Facts, ScoutBrief},
+    committee,
+    config::{HEADLINE_DAYS, HEADLINES_PER_STOCK, MAX_FOCUS, NEWSBOOK_MEMORY, SCOUT_HEADLINES},
+    desk::{self, Report},
+    execution, fundamentals,
+    llm::{Brain, map_questions},
+    market,
+    metrics::{Lap, Metrics},
+    models::Agent,
+    sectors::{self, SECTORS},
+    store::{self, Store},
+};
+use anyhow::{Context, Result, ensure};
+use std::{collections::BTreeMap, time::Instant};
+
+fn snapshot(store: &Store, day: &str) -> Result<Report> {
+    let (last, body) = store.reports(1)?.pop().context("missing saved decision")?;
+    let mut report: Report = serde_json::from_str(&body)?;
+    ensure!(
+        last == day
+            && report.day == day
+            && market::day_of(
+                market::last_settled(
+                    chrono::DateTime::from_timestamp(report.at as i64, 0).context("bad cutoff")?
+                )
+                .timestamp() as f64
+            ) == day,
+        "must repeat the most recent recorded exchange session"
+    );
+    let state = store.load()?;
+    ensure!(
+        (state.last_at - report.at).abs() < 1e-5
+            && state.pending.values().all(|o| o.at == report.at),
+        "ledger advanced beyond this decision"
+    );
+    let since = store::days_before(day, HEADLINE_DAYS);
+    // Recover other sectors from that session's actual screened equities only.
+    for b in &report.buzz {
+        let listing = &b.listing;
+        let sym = &listing.symbol;
+        if report.cards.iter().any(|c| &c.symbol == sym)
+            || b.session_at.is_none_or(|at| market::day_of(at) != day)
+            || market::ineligible(listing, &std::collections::BTreeSet::new()).is_some()
+            || report.cards.len() >= 34
+        {
+            continue;
+        }
+        let sector = sectors::sector_of(listing).id;
+        if report.cards.iter().filter(|c| c.sector == sector).count() >= 4 {
+            continue;
+        }
+        report.cards.push(Card {
+            symbol: sym.clone(),
+            name: listing.company(),
+            sector: sector.into(),
+            sector_tape: report.tapes.get(sector).cloned().unwrap_or_default(),
+            facts: Facts {
+                price: listing.price,
+                market_cap: listing.market_cap,
+                session_dates: vec![day.into()],
+                change_1d: listing.change,
+                relative_volume: b.relative_volume,
+                reddit: b.attention.reddit,
+                reddit_before: b.attention.reddit_before,
+                trending: b.attention.trending.clone(),
+                buzz: b.score,
+                ..Facts::default()
+            },
+            headlines: store.research_headlines(sym, &since, HEADLINES_PER_STOCK)?,
+            ..Card::default()
+        });
+    }
+    for card in &mut report.cards {
+        card.headlines
+            .retain(|h| h.day.as_str() <= day && h.published <= report.at);
+        card.case = None;
+        card.rebuttal = None;
+    }
+    report.decisions.clear();
+    report.exit_checks.clear();
+    report.note.clear();
+    report.problems.clear();
+    report.newsbook.clear();
+    report.metrics = Metrics {
+        trading: report.metrics.trading,
+        ..Metrics::default()
+    };
+    report.funnel.candidates = report.cards.iter().filter(|c| c.holding.is_none()).count();
+    report.funnel.headlines = report.cards.iter().map(|c| c.headlines.len()).sum();
+    report.research = committee::Research {
+        replay: true,
+        ..committee::Research::default()
+    };
+    Ok(report)
+}
+
+pub fn run(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
+    let started = Instant::now();
+    let mut report = snapshot(store, day)?;
+    let mut state = store.load()?;
+    let before = state.clone();
+    let n = store.fill_count()?;
+    let curve = store.equity_curve()?;
+    state.pending.clear();
+    for a in Agent::ALL {
+        report.models.insert(a.name().into(), brain.model_name(a));
+    }
+    let stage = Lap::start("recover saved sector and issuer evidence");
+    let mut briefs = vec![];
+    for sector in SECTORS {
+        let id = sector.id;
+        let headlines = store
+            .headlines(
+                &format!("sector:{id}"),
+                &store::days_before(day, 2),
+                SCOUT_HEADLINES,
+            )?
+            .into_iter()
+            .filter(|h| h.day.as_str() <= day && h.published <= report.at)
+            .map(|h| h.title)
+            .collect();
+        briefs.push(ScoutBrief {
+            day: day.into(),
+            sector: id.into(),
+            headlines,
+            tape: report.tapes.get(id).cloned().unwrap_or_default(),
+            names: report
+                .buzz
+                .iter()
+                .filter(|b| sectors::sector_of(&b.listing).id == id)
+                .take(6)
+                .map(|b| format!("{} {:+.1}% on {day}", b.listing.symbol, b.listing.change))
+                .collect(),
+            history: store.sector_history(id, day, NEWSBOOK_MEMORY)?,
+            ..ScoutBrief::default()
+        });
+    }
+    for result in map_questions(brain, &briefs, agents::scout) {
+        report.newsbook.push(result?);
+    }
+    report.newsbook.sort_by_key(|n| std::cmp::Reverse(n.heat));
+    let mut held = BTreeMap::<String, Vec<String>>::new();
+    for p in state.positions.values() {
+        held.entry(p.sector.clone())
+            .or_default()
+            .push(p.symbol.clone());
+    }
+    report.focus = agents::strategist(
+        brain,
+        day,
+        &report.newsbook,
+        &report.tapes,
+        &held,
+        &store.journal_kind("FOCUS", day, 5)?,
+        MAX_FOCUS,
+    )?;
+    report.metrics.stages.push(stage.end());
+    let stage = Lap::start("reclassify saved news and debate the portfolio");
+    let labels = map_questions(brain, &report.cards, |b, c| {
+        if c.headlines.is_empty() {
+            return Ok(vec![]);
+        }
+        agents::classify(b, &c.symbol, &c.name, &c.headlines)
+    });
+    for (card, result) in report.cards.iter_mut().zip(labels) {
+        for (id, label, buzz) in result? {
+            if let Some(h) = card.headlines.iter_mut().find(|h| h.id == id) {
+                h.label = label;
+                h.buzz = buzz;
+            }
+        }
+    }
+    desk::debate(brain, &mut report, 0., started);
+    report.metrics.stages.push(stage.end());
+    let stage = Lap::start("dated annual statements and independent review");
+    let symbols: Vec<_> = report.cards.iter().map(|c| c.symbol.clone()).collect();
+    report.research.financials = fundamentals::research(&symbols, execution::date(report.at));
+    committee::decide(brain, &mut state, &mut report)?;
+    report.metrics.stages.push(stage.end());
+    ensure!(
+        state.positions == before.positions
+            && state.cash == before.cash
+            && state.realized_pnl == before.realized_pnl
+            && n == store.fill_count()?
+            && curve == store.equity_curve()?,
+        "historical accounting changed"
+    );
+    ensure!(store.load()? == before, "ledger changed during rerun");
+    desk::finish(store, &mut state, report, Some(brain), started)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn refuses_wrong_day_and_advanced_book() {
+        let db = Store::open(":memory:").unwrap();
+        let day = "2026-12-11";
+        let at = 1_797_025_436.;
+        let report = Report {
+            at,
+            day: day.into(),
+            ..Report::default()
+        };
+        db.put_report(day, at, &serde_json::to_string(&report).unwrap())
+            .unwrap();
+        assert!(snapshot(&db, day).is_err());
+        let mut state = db.load().unwrap();
+        state.last_at = at;
+        db.save(&state).unwrap();
+        assert!(snapshot(&db, day).is_ok());
+        assert!(snapshot(&db, "2026-12-10").is_err());
+    }
+}

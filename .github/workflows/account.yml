@@ -6,8 +6,8 @@ on:
         description: Run even if the desk already processed the latest session
         type: boolean
         default: false
-      as_of:
-        description: Optional RFC3339 cutoff for a historical session
+      repeat_day:
+        description: Repeat the latest saved evening decision using YYYY-MM-DD and preserve the original
         type: string
         default: ''
   repository_dispatch:
@@ -59,7 +59,7 @@ jobs:
           df -h / | tail -1
           free -g | head -2
       - name: Archive account before a forced rerun
-        if: inputs.force
+        if: inputs.force || inputs.repeat_day
         run: |
           mkdir -p "account/archive/rerun-${GITHUB_RUN_ID}"
           cp account/account.sqlite "account/archive/rerun-${GITHUB_RUN_ID}/account.sqlite"
@@ -79,11 +79,21 @@ jobs:
           PAPER_TRADER_WORKERS: ${{ vars.PAPER_TRADER_WORKERS }}
           PAPER_TRADER_API_TIMEOUT_SECONDS: ${{ vars.PAPER_TRADER_API_TIMEOUT_SECONDS }}
           FORCE_RERUN: ${{ inputs.force }}
-          AS_OF: ${{ inputs.as_of }}
+          REPEAT_DAY: ${{ inputs.repeat_day }}
         run: |
           args=(run --db account/account.sqlite --output account/site --minutes 0)
           if [ "$FORCE_RERUN" = true ]; then args+=(--force); fi
-          if [ -n "$AS_OF" ]; then args+=(--as-of "$AS_OF"); fi
+          if [ -n "$REPEAT_DAY" ]; then
+            cp account/account.sqlite "$RUNNER_TEMP/repeat.sqlite"
+            ./target/release/paper-trader redecide --day "$REPEAT_DAY" --db "$RUNNER_TEMP/repeat.sqlite" --output "$RUNNER_TEMP/repeat-site"
+            test "$(sqlite3 "$RUNNER_TEMP/repeat.sqlite" 'PRAGMA integrity_check')" = ok
+            for table in fills equity trades; do
+              diff <(sqlite3 account/account.sqlite "SELECT * FROM $table ORDER BY id") <(sqlite3 "$RUNNER_TEMP/repeat.sqlite" "SELECT * FROM $table ORDER BY id")
+            done
+            cp "$RUNNER_TEMP/repeat.sqlite" account/account.sqlite
+            cp -R "$RUNNER_TEMP/repeat-site/." account/site/
+            exit 0
+          fi
           ./target/release/paper-trader "${args[@]}"
       - name: Apply static dashboard
         run: cp -r web/* account/site/

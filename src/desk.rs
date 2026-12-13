@@ -1243,7 +1243,7 @@ pub fn run_with_snapshot(
     finish(store, &mut state, report, Some(brain), started)
 }
 
-fn debate(brain: &dyn Brain, report: &mut Report, minutes: f64, started: Instant) {
+pub(crate) fn debate(brain: &dyn Brain, report: &mut Report, minutes: f64, started: Instant) {
     let day = report.day.as_str();
     let notes: BTreeMap<String, SectorNote> = report
         .newsbook
@@ -1289,7 +1289,7 @@ fn debate(brain: &dyn Brain, report: &mut Report, minutes: f64, started: Instant
     }
 }
 /// Write the day to memory: journal, transcripts, report and state, in one transaction.
-fn finish(
+pub(crate) fn finish(
     store: &Store,
     state: &mut State,
     mut report: Report,
@@ -1352,6 +1352,14 @@ fn finish(
         })?;
     }
     if report.research.replay {
+        for note in &report.newsbook {
+            store.write_note(note)?;
+        }
+        for card in &report.cards {
+            for h in &card.headlines {
+                store.label_headline(h.id, &h.label, h.buzz)?;
+            }
+        }
         store.clear_calls(&report.day)?;
     }
     store.record_calls(&report.day, &calls)?;

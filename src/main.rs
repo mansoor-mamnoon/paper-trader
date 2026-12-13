@@ -28,6 +28,15 @@ enum Cli {
         #[arg(long)]
         as_of: Option<String>,
     },
+    /// Re-evaluate the last saved session without settling or importing later market data
+    Redecide {
+        #[arg(long)]
+        db: String,
+        #[arg(long)]
+        output: String,
+        #[arg(long)]
+        day: String,
+    },
     /// Capture the completed overnight session for the desk watchlist
     Overnight {
         #[arg(long)]
@@ -87,6 +96,18 @@ fn main() -> Result<()> {
             minutes,
             as_of,
         } => run(&db, &output, force, minutes, as_of.as_deref()),
+        Cli::Redecide { db, output, day } => {
+            progress::enable(std::time::Duration::from_secs(60));
+            let store = Store::open(&db)?;
+            let brain = LocalBrain::from_env()?;
+            let report = paper_trader::redecision::run(&store, &brain, &day)?;
+            let summary = site::export(&store, &output)?;
+            println!(
+                "{}",
+                json!({"account":summary,"plan":report.research.plan,"problems":report.problems})
+            );
+            Ok(())
+        }
         Cli::Overnight { output } => {
             paper_trader::overnight::capture(std::path::Path::new(&output), chrono::Utc::now())
         }

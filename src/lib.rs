@@ -25,6 +25,7 @@ pub mod overnight;
 pub mod parallel;
 pub mod portfolio;
 pub mod progress;
+pub mod redecision;
 pub mod remote;
 pub mod replay;
 pub mod sectors;
