@@ -1,81 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" font-family="Helvetica, Arial, sans-serif">
-  <title>One trading day: Rust gathers data, six model agents decide, Rust keeps the books</title>
-  <rect width="960" height="430" fill="#fbfbf8"/>
-  <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0f1115"/></marker>
-    <style>
-      .box{fill:#fff;stroke:#0f1115;stroke-width:2}
-      .rust{fill:#e6eefc;stroke:#0f1115;stroke-width:2}
-      .llm{fill:#ffe14d;stroke:#0f1115;stroke-width:2}
-      .t{font-size:15px;font-weight:700;fill:#0f1115}
-      .s{font-size:12px;fill:#44505f}
-      .h{font-size:12px;font-weight:700;letter-spacing:.06em;fill:#44505f}
-      .l{stroke:#0f1115;stroke-width:2;fill:none;marker-end:url(#a)}
-      .m{stroke:#7a8696;stroke-width:2;fill:none;stroke-dasharray:5 4;marker-end:url(#a)}
-    </style>
-  </defs>
-  <text x="24" y="30" class="h">RUST: DATA</text>
-  <rect x="24" y="44" width="200" height="74" rx="10" class="rust"/>
-  <text x="38" y="70" class="t">Settle the books</text>
-  <text x="38" y="90" class="s">fill orders at today's open</text>
-  <text x="38" y="106" class="s">mark holdings, equity curve</text>
-  <rect x="24" y="136" width="200" height="90" rx="10" class="rust"/>
-  <text x="38" y="162" class="t">Buzz screen</text>
-  <text x="38" y="182" class="s">whole US market, no funds</text>
-  <text x="38" y="198" class="s">Reddit, trending, move,</text>
-  <text x="38" y="214" class="s">unusual volume</text>
-  <rect x="24" y="244" width="200" height="74" rx="10" class="rust"/>
-  <text x="38" y="270" class="t">News</text>
-  <text x="38" y="290" class="s">12 sector searches</text>
-  <text x="38" y="306" class="s">headlines + FinBERT tone</text>
-
-  <text x="280" y="30" class="h">MODELS: EVERY DECISION</text>
-  <rect x="280" y="44" width="180" height="62" rx="10" class="llm"/>
-  <text x="294" y="70" class="t">1 Scouts ×12</text>
-  <text x="294" y="90" class="s">write the sector newsbook</text>
-  <rect x="280" y="124" width="180" height="62" rx="10" class="llm"/>
-  <text x="294" y="150" class="t">2 Strategist</text>
-  <text x="294" y="170" class="s">picks 1-3 sectors</text>
-  <rect x="280" y="204" width="180" height="62" rx="10" class="llm"/>
-  <text x="294" y="230" class="t">3 Classifier</text>
-  <text x="294" y="250" class="s">labels every headline</text>
-  <rect x="510" y="124" width="190" height="62" rx="10" class="llm"/>
-  <text x="524" y="150" class="t">4 Analyst</text>
-  <text x="524" y="170" class="s">case for each stock</text>
-  <rect x="510" y="204" width="190" height="62" rx="10" class="llm"/>
-  <text x="524" y="230" class="t">5 Skeptic</text>
-  <text x="524" y="250" class="s">attacks the case</text>
-  <rect x="510" y="290" width="190" height="80" rx="10" class="llm"/>
-  <text x="524" y="316" class="t">6 Manager</text>
-  <text x="524" y="336" class="s">KEEP or SELL every holding,</text>
-  <text x="524" y="352" class="s">picks every replacement</text>
-
-  <text x="750" y="30" class="h">RUST: BOOKS</text>
-  <rect x="750" y="290" width="190" height="80" rx="10" class="rust"/>
-  <text x="764" y="316" class="t">Queue orders</text>
-  <text x="764" y="336" class="s">for the next open,</text>
-  <text x="764" y="352" class="s">all cash spent</text>
-  <rect x="750" y="44" width="190" height="142" rx="10" class="box"/>
-  <text x="764" y="70" class="t">Memory (SQLite)</text>
-  <text x="764" y="92" class="s">newsbook by sector</text>
-  <text x="764" y="110" class="s">labelled headlines</text>
-  <text x="764" y="128" class="s">journal: KEEP/SELL/BUY</text>
-  <text x="764" y="146" class="s">manager's daily notes</text>
-  <text x="764" y="164" class="s">closed trades by catalyst</text>
-  <rect x="750" y="204" width="190" height="62" rx="10" class="box"/>
-  <text x="764" y="230" class="t">GitHub Pages</text>
-  <text x="764" y="250" class="s">dashboard + transcripts</text>
-
-  <path d="M224 274H252V75H276" class="l"/>
-  <path d="M224 180H252" class="l"/>
-  <path d="M370 106V120" class="l"/>
-  <path d="M370 186V200" class="l"/>
-  <path d="M460 235H480V155H506" class="l"/>
-  <path d="M605 186V200" class="l"/>
-  <path d="M605 266V286" class="l"/>
-  <path d="M700 330H746" class="l"/>
-  <path d="M750 115H730V95H464" class="m"/>
-  <path d="M750 150H720V330H704" class="m"/>
-  <path d="M845 290V270" class="l"/>
-  <text x="24" y="410" class="s">Dashed: agents read earlier days from memory. Nemotron 3 Ultra 550B answers each role; local Qwen3.5 9B is the fallback.</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 404" role="img" aria-labelledby="t desc">
+<title id="t">From market close to a stock portfolio</title>
+<desc id="desc">Eight agents research US companies. A manager and independent reviewer submit weights. Rust enforces exposure limits, processes sales before purchases and records results.</desc>
+<defs>
+  <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#dde5f4"/></pattern>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#142033"/></marker>
+</defs>
+<rect width="960" height="404" rx="18" fill="#fafbf9"/><rect width="960" height="404" rx="18" fill="url(#paper)"/>
+<g fill="#10151f" font-family="Arial, sans-serif">
+<text x="32" y="43" font-size="24" font-weight="bold">Inside the stock desk</text>
+<text x="927" y="41" text-anchor="end" font-family="monospace" font-size="14">REGULAR SESSION · NEW YORK</text>
+<g stroke="#142033" stroke-width="2.5" fill="#fff">
+<rect x="32" y="72" width="247" height="216" rx="11"/>
+<rect x="317" y="72" width="302" height="216" rx="11" fill="#e6eefc"/>
+<rect x="657" y="72" width="270" height="100" rx="11" fill="#ffe14d"/>
+<rect x="657" y="199" width="270" height="89" rx="11"/>
+<rect x="32" y="320" width="895" height="58" rx="10" fill="#10151f"/>
+<path d="M280 173h34M620 123h34M792 173v23M792 289v28" marker-end="url(#a)"/>
+</g>
+<g font-size="14" font-weight="bold" letter-spacing="1.5" fill="#455365"><text x="52" y="101">01 / EVIDENCE</text><text x="337" y="101">02 / RESEARCH</text><text x="677" y="101">03 / PORTFOLIO</text><text x="677" y="227">04 / EXECUTION</text></g>
+<g font-size="21" font-weight="bold"><text x="52" y="136">Company files</text><text x="337" y="136">Six research roles</text><text x="677" y="131">Manager + reviewer</text></g>
+<g font-size="17"><text x="52" y="173">Price and volume</text><text x="52" y="201">SEC annual filings</text><text x="52" y="229">News and attention</text><text x="52" y="257">Positions and cash</text>
+<text x="337" y="173">Scout + strategist</text><text x="337" y="201">Headline classifier</text><text x="337" y="229">Analyst + skeptic</text><text x="337" y="257">Fundamental researcher</text>
+<text x="677" y="154">Targets across all stocks</text><text x="677" y="252">Rust checks limits and cash</text><text x="677" y="274">09:35 sells · 09:45 buys</text>
+<text x="54" y="355" fill="#ffe14d" font-weight="bold">05 / MEASURE</text><text x="219" y="355" fill="white">Ledger, next-session targets and five-session results against SPY</text>
+</g></g></svg>

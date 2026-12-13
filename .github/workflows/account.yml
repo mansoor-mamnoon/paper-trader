@@ -96,7 +96,7 @@ jobs:
           fi
           ./target/release/paper-trader "${args[@]}"
       - name: Apply static dashboard
-        run: cp -r web/* account/site/
+        run: cp -r web/* docs/architecture.svg account/site/
       - name: Configure visitor analytics
         env:
           GOATCOUNTER_CODE: ${{ vars.GOATCOUNTER_CODE }}

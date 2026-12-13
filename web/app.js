@@ -60,7 +60,7 @@ function chart(points) {
 
 function holdings(d) {
   $("held-count").textContent = `${d.positions.length} of ${d.rules.max_positions}`;
-  if (!d.positions.length) { $("holdings").innerHTML = '<p class="muted small">Nothing held yet. Purchases fill at the next open.</p>'; return; }
+  if (!d.positions.length) { $("holdings").innerHTML = '<p class="muted small">Nothing held yet. Orders are evaluated during the next session.</p>'; return; }
   const rows = d.positions
     .slice()
     .sort((a, b) => b.market_value - a.market_value)
@@ -79,9 +79,9 @@ function pending(d) {
   $("pending").innerHTML = '<ul class="list">' + orders
     .sort((a, b) => a[1].side.localeCompare(b[1].side) * -1)
     .map(([s, o]) => {
-      const share = o.side === "BUY" && total ? ` · ${Math.round(((o.weight || 1) / total) * 100)}% of the cash` : "";
+      const share = o.target_bps != null ? ` · target ${(o.target_bps/100).toFixed(2)}%` : o.side === "BUY" && total ? ` · ${Math.round(((o.weight || 1) / total) * 100)}% of the cash` : "";
       return `<li><div class="line"><span class="badge ${o.side.toLowerCase()}">${o.side}</span><b>${esc(s)}</b><span class="small muted">${esc(sectorOf(s, o.sector))}${share}${o.side === "SELL" && o.exit_checked ? " · fact-checked" : ""}</span></div><div class="small">${esc(o.reason)}</div></li>`;
-    }).join("") + '</ul><p class="small muted" style="margin-top:8px">Orders fill at the next session\'s open. Sales fill first. Approved purchases share available cash by weight, subject to the 25% cap; excess stays in cash.</p>';
+    }).join("") + '</ul><p class="small muted" style="margin-top:8px">Target orders use 9:35 a.m. ET sale prices and 9:45 a.m. ET purchase prices. Missing data can prevent a fill.</p>';
 }
 
 function today(d) {
@@ -166,9 +166,12 @@ function desk(d) {
   $("cards").innerHTML = cards.length ? cards.map((c) => {
     const heads = (c.headlines || []).map((h) => `<li><span class="badge ${["noise", "unrelated"].includes(h.label) ? "" : h.label === "bad_news" ? "hot" : "buy"}">${esc(h.label || "unlabelled")}${h.label ? " " + h.buzz : ""}</span> ${h.tone ? `<span class="badge tone ${esc(h.tone)}" title="FinBERT tone, -1 to +1">${esc(h.tone)} ${(h.tone_score >= 0 ? "+" : "") + Number(h.tone_score).toFixed(2)}</span> ` : ""}${h.link ? `<a href="${esc(h.link)}" rel="noopener">${esc(h.title)}</a>` : esc(h.title)} <span class="muted">${h.published > 0 ? "Published " + esc(new Date(h.published * 1000).toISOString().slice(0, 10)) : "Publication date unknown"} · first seen ${esc(h.day)}</span></li>`).join("");
     const verdict = decided[c.symbol];
+    const forecast = r.research?.forecasts?.[c.symbol];
+    const annual = r.research?.financials?.[c.symbol];
     return `<div class="card" style="margin-top:18px">
       <div class="head"><div class="line"><b class="mono" style="font-size:1.1rem">${esc(c.symbol)}</b><span>${esc(c.name)}</span>${c.holding ? '<span class="badge keep">held</span>' : '<span class="badge">candidate</span>'}${verdict ? `<span class="badge ${verdict.toLowerCase()}">${verdict.replace("_", " ")}</span>` : ""}</div><span class="label">${esc(sectorName(c.sector))}</span></div>
       <p class="small mono">${esc(factsLine(c.facts))}</p>
+      ${forecast ? `<div class="forecast"><span class="label">Five sessions · model estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)} <i>Invalidated by ${esc(forecast.invalidation)}</i></p><p class="muted">${annual ? `<a href="https://www.sec.gov/edgar/browse/?CIK=${annual.cik}" rel="noopener">SEC financials</a> · Year ended ${esc(annual.period)} · Sales ${usd(annual.revenue_usd)} · Net income ${usd(annual.net_income_usd)} · Operating cash ${usd(annual.operating_cash_usd)}` : "No qualifying annual statement available."}</p></div>` : ""}
       ${c.sector_tape || r.tapes?.[c.sector] ? `<details><summary>Recorded sector sample</summary><p class="small muted">${esc(c.sector_tape || r.tapes[c.sector])}</p></details>` : ""}
       ${heads ? `<ul class="heads">${heads}</ul>` : '<p class="small muted">No headlines found.</p>'}
       ${c.holding?.entry_evidence ? `<p class="small"><b>Entry evidence (historical context):</b> ${esc(c.holding.entry_evidence.title)}</p>` : ""}
@@ -182,8 +185,8 @@ function desk(d) {
 
 function historyView(d) {
   $("days").innerHTML = (d.days || []).map((day) => {
-    const moves = (day.decisions || []).filter((e) => e.kind !== "KEEP").map((e) => `<span class="badge ${e.kind.toLowerCase()}">${e.kind.replace("_", " ")} ${esc(e.symbol)}</span>`).join(" ");
-    const kept = (day.decisions || []).filter((e) => e.kind === "KEEP").map((e) => e.symbol);
+    const moves = (day.decisions || []).filter((e) => !["KEEP","HOLD","SKIP"].includes(e.kind)).map((e) => `<span class="badge ${e.kind.toLowerCase()}">${e.kind.replace("_", " ")} ${esc(e.symbol)}</span>`).join(" ");
+    const kept = (day.decisions || []).filter((e) => ["KEEP","HOLD"].includes(e.kind)).map((e) => e.symbol);
     return `<li><div class="line"><b>${esc(day.day)}</b><span class="small muted">${esc((day.focus?.sectors || []).map(sectorName).join(", "))}</span></div>
       <div style="margin:6px 0">${moves || '<span class="small muted">No changes.</span>'}${kept.length ? ` <span class="small muted">kept ${esc(kept.join(", "))}</span>` : ""}</div>
       ${day.note ? `<div class="small">${esc(day.note)}</div>` : ""}
@@ -215,18 +218,17 @@ function how(d) {
   $("agents").innerHTML = `<table><thead><tr><th>Agent</th><th>Job</th><th>Model</th></tr></thead><tbody>${d.desk.agents.map((a) => `<tr><td><b class="mono">${esc(a.name)}</b></td><td class="small">${esc(a.job)}</td><td class="small">${esc(d.latest?.models?.[a.name] || a.model)}</td></tr>`).join("")}<tr><td><b class="mono">finbert</b></td><td class="small">Scores headline sentiment from -1 to +1</td><td class="small">ProsusAI FinBERT, run in Rust</td></tr></tbody></table>`;
   const r = d.rules;
   $("rules").innerHTML = [
-    `Up to ${r.max_positions} individual US stocks, with cash allowed.`,
-    `Companies must be worth $${(r.min_market_cap / 1e9).toFixed(0)} billion or more, priced at least $${r.min_price}, and trade $${(r.min_dollar_volume / 1e6).toFixed(0)} million a day. Funds and non-company securities are excluded.`,
-    `A purchase cannot take a stock above ${Math.round((r.max_weight ?? 0.25) * 100)}% of the account. Kept holdings receive no automatic top-ups.`,
-    "Purchases require a bullish case, a skeptic verdict of stands or weakened, and a supporting quotation matched to the cited headline or sector driver.",
-    "Ordinary sales require a factual check with a supporting quotation. Failed checks retain the holding; position-count trims remain possible.",
-    `Orders fill at the next open. Sales fill first, with ${(r.fee * 100).toFixed(1)}% fees and ${(r.slippage * 100).toFixed(1)}% adverse slippage each way.`,
+    `Aim for ${r.min_positions ?? 10}–${r.max_positions} individual US stocks. SPY is only a benchmark.`,
+    `Companies must be worth at least $${(r.min_market_cap / 1e9).toFixed(0)} billion, trade at $${r.min_price} or more and record $${(r.min_dollar_volume / 1e6).toFixed(0)} million in daily turnover.`,
+    `Target limits are ${r.max_weight * 100}% per company and ${(r.max_sector ?? 0.30)*100}% per sector. Weights can drift after execution.`,
+    "Profitable companies with positive operating cash, sustained price momentum and verified news are three separate ways to qualify. The manager and reviewer examine the complete portfolio.",
+    `Target trades model zero online commission and ${(r.slippage * 100).toFixed(1)}% adverse slippage per side. Sale-funded shares are restricted until settlement.`,
     "If a holding stops quoting, the broker checks SEC exchange notices for a cash merger. A verified redemption credits cash for future decisions and appears in closed trades.",
-    "Overnight observations inform research. Approved buys and sales fill at the next regular opening auction, normally 9:30 a.m. New York time.",
+    "Overnight observations inform research. Day orders use positive-volume regular-session bars, sales first.",
     "Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.",
   ].map((t) => `<li>${esc(t)}</li>`).join("");
   const sources = d.latest?.sources || [];
-  const fixed = ["Nasdaq stock screener: every US-listed stock in one request", "Nasdaq Trader symbol directory: the list of funds to exclude", "Yahoo Finance: daily bars and per-stock headlines", "Google News and Bing News: sector news searches"];
+  const fixed = ["Nasdaq stock screener: every US-listed stock in one request", "Nasdaq Trader symbol directory: the list of funds to exclude", "SEC Company Facts for annual filings", "Yahoo Finance for daily bars, regular-session execution windows and issuer news", "Google News and Bing News: sector news searches"];
   $("sources").innerHTML = fixed.map((t) => `<li>${esc(t)}</li>`).join("") + sources.map((s) => `<li>${esc(s.name)}: <span class="${s.ok ? "pos" : "neg"}">${s.ok ? "answered" : "failed"}</span> <span class="muted">${esc(s.detail)}</span></li>`).join("");
 }
 
@@ -291,7 +293,7 @@ function ops(d) {
     ["Sold", usd(t.sold)],
     ["Fees", usd(t.fees)],
     ["Turnover", `${num(t.turnover_pct)}% of the account`],
-    ["Orders queued for the next open", t.orders_queued ?? 0],
+    ["Next-session orders", t.orders_queued ?? 0],
     ["Funnel", r.funnel ? `${num(r.funnel.listed)} listed → ${num(r.funnel.eligible)} eligible → ${r.funnel.screened} screened → ${r.funnel.candidates} candidates · ${r.funnel.headlines} headlines argued · ${r.funnel.headlines_read ?? 0} fresh headlines read by FinBERT` : "–"],
   ].map(([k, v]) => `<li><b>${k}:</b> ${v}</li>`).join("");
   $("ops-history").innerHTML = table(["Day ", "Run", "Model", "Calls", "Failed", "Tokens in", "Tokens out", "Turnover", "Fees", "Problems"],
@@ -306,12 +308,41 @@ function ops(d) {
   $("ops-events").innerHTML = problems.concat(events).join("") || '<li class="muted">None.</li>';
 }
 
+function portfolio(d) {
+  const research = d.latest?.research, p = research?.plan, o = d.outcomes;
+  $("allocation").hidden = !p;
+  $("outcomes").hidden = !o?.recorded;
+  if (p) {
+    $("plan-day").textContent = d.latest.day + (research.replay ? " · Rerun" : "");
+    $("allocation-plot").src = "allocation.svg?v=" + d.generated_at;
+    const mix = {quality:0, momentum:0, event:0, cash:p.cash_bps};
+    for (const t of p.targets) mix[t.choice.sleeve] += t.target_bps;
+    $("mix").innerHTML = Object.entries(mix).map(([k,v]) => `<span>${esc(k)} <b>${(v/100).toFixed(2)}%</b></span>`).join("");
+    $("review").textContent = "Independent review · " + p.review;
+    $("constraints").textContent = [...p.constraints, "Settled cash " + usd(d.funding?.settled)].join(" ");
+  }
+  if (o?.recorded) {
+    const relative = v => v == null ? "—" : pct(v*100);
+    $("outcomes").innerHTML = `<div class="head"><h2>Five-session scorecard</h2><span class="label">${o.scored} / ${o.recorded} scored</span></div>
+      <div class="line">Target stocks <b>${relative(o.selected)}</b> · Skipped stocks <b>${relative(o.skipped)}</b> · Top buzz <b>${relative(o.buzz)}</b> · Brier score <b>${o.brier?.toFixed(3) ?? "—"}</b></div>
+      <p class="small muted">Mean stock return above SPY from the next open through the fifth close, before costs. Results need both prices. A lower Brier score means better probability forecasts.</p>`;
+  }
+}
+
 async function main() {
-  tabs();
   try {
     const res = await fetch("api/state.json", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
-    DATA = await res.json();
+    const next = await res.json();
+    if (DATA && DATA.generated_at === next.generated_at) {
+      $("notice").textContent = $("notice").dataset.status;
+      return;
+    }
+    DATA = next;
+    callsLoaded = false;
+    $("notice").hidden = true;
+    CARD_SECTOR = {};
+    if (location.hash === "#history") void loadCalls();
   } catch (error) {
     $("notice").hidden = false;
     $("notice").textContent = "Could not load the account data: " + error.message;
@@ -320,9 +351,16 @@ async function main() {
   for (const s of DATA.desk.sectors) SECTOR_NAMES[s.id] = s.name;
   for (const c of DATA.latest?.cards || []) CARD_SECTOR[c.symbol] = c.sector;
   void overnightResearch();
-  stats(DATA); chart(DATA.equity || []); holdings(DATA); pending(DATA); today(DATA);
+  portfolio(DATA); stats(DATA); chart(DATA.equity || []); holdings(DATA); pending(DATA); today(DATA);
   newsbook(DATA); desk(DATA); historyView(DATA); ops(DATA); how(DATA);
-  if (!$("notice").hidden) return;
-  if (DATA.account.last_at) { $("notice").hidden = false; $("notice").textContent = "Last run: " + when(DATA.account.last_at); }
+  const notice = $("notice");
+  if (notice.hidden) {
+    notice.hidden = false;
+    notice.textContent = `Session ${DATA.latest?.day ?? "pending"} · Updated ${when(DATA.latest?.metrics?.finished_at || DATA.generated_at)}`;
+  }
+  notice.dataset.status = notice.textContent;
 }
-main();
+tabs();
+void main();
+setInterval(() => { if (!document.hidden) void main(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void main(); });
