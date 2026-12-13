@@ -20,6 +20,7 @@ pub mod models;
 pub mod news;
 pub mod overnight;
 pub mod parallel;
+pub mod portfolio;
 pub mod progress;
 pub mod remote;
 pub mod replay;
