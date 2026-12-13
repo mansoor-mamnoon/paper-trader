@@ -1,1 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 370" role="img" aria-label="Paper Trader architecture"><rect width="1000" height="370" fill="#fbfbf8"/><style>text{font-family:Arial,sans-serif;fill:#0f1115}.title{font-size:21px;font-weight:700}.sub{font-size:14px}</style><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="#0f1115"/></marker></defs><text x="30" y="42" class="title">PAPER TRADER / DAILY ACCOUNT</text><rect x="35" y="90" width="280" height="85" fill="#0f1115"/><rect x="30" y="85" width="280" height="85" fill="#ffe14d" stroke="#0f1115" stroke-width="2"/><text x="45" y="118" class="title">Market inputs</text><text x="45" y="144" class="sub">Prices · news · SEC</text><rect x="355" y="90" width="280" height="85" fill="#0f1115"/><rect x="350" y="85" width="280" height="85" fill="#ffe14d" stroke="#0f1115" stroke-width="2"/><text x="365" y="118" class="title">Identity and screen</text><text x="365" y="144" class="sub">Issuer · liquidity · events</text><rect x="675" y="90" width="280" height="85" fill="#0f1115"/><rect x="670" y="85" width="280" height="85" fill="#ffe14d" stroke="#0f1115" stroke-width="2"/><text x="685" y="118" class="title">Research and debate</text><text x="685" y="144" class="sub">Research → bull → bear</text><rect x="675" y="250" width="280" height="85" fill="#0f1115"/><rect x="670" y="245" width="280" height="85" fill="#ffe14d" stroke="#0f1115" stroke-width="2"/><text x="685" y="278" class="title">Judge and claim checks</text><text x="685" y="304" class="sub">Citations · risks · alternatives</text><rect x="355" y="250" width="280" height="85" fill="#0f1115"/><rect x="350" y="245" width="280" height="85" fill="#ffe14d" stroke="#0f1115" stroke-width="2"/><text x="365" y="278" class="title">Individual stock orders</text><text x="365" y="304" class="sub">All available cash allocated</text><rect x="35" y="250" width="280" height="85" fill="#0f1115"/><rect x="30" y="245" width="280" height="85" fill="#ffe14d" stroke="#0f1115" stroke-width="2"/><text x="45" y="278" class="title">SQLite and dashboard</text><text x="45" y="304" class="sub">Account branch → Pages</text><path d="M312 127H345" stroke="#0f1115" stroke-width="2" marker-end="url(#arrow)"/><path d="M632 127H665" stroke="#0f1115" stroke-width="2" marker-end="url(#arrow)"/><path d="M810 172V238" stroke="#0f1115" stroke-width="2" marker-end="url(#arrow)"/><path d="M668 287H638" stroke="#0f1115" stroke-width="2" marker-end="url(#arrow)"/><path d="M348 287H318" stroke="#0f1115" stroke-width="2" marker-end="url(#arrow)"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 404" role="img" aria-labelledby="t desc">
+<title id="t">From market close to a stock portfolio</title>
+<desc id="desc">Eight agents research US companies. A manager and independent reviewer submit weights. Rust enforces exposure limits, processes sales before purchases and records results.</desc>
+<defs>
+  <pattern id="paper" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#dde5f4"/></pattern>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#142033"/></marker>
+</defs>
+<rect width="960" height="404" rx="18" fill="#fafbf9"/><rect width="960" height="404" rx="18" fill="url(#paper)"/>
+<g fill="#10151f" font-family="Arial, sans-serif">
+<text x="32" y="43" font-size="24" font-weight="bold">Inside the stock desk</text>
+<text x="927" y="41" text-anchor="end" font-family="monospace" font-size="14">REGULAR SESSION · NEW YORK</text>
+<g stroke="#142033" stroke-width="2.5" fill="#fff">
+<rect x="32" y="72" width="247" height="216" rx="11"/>
+<rect x="317" y="72" width="302" height="216" rx="11" fill="#e6eefc"/>
+<rect x="657" y="72" width="270" height="100" rx="11" fill="#ffe14d"/>
+<rect x="657" y="199" width="270" height="89" rx="11"/>
+<rect x="32" y="320" width="895" height="58" rx="10" fill="#10151f"/>
+<path d="M280 173h34M620 123h34M792 173v23M792 289v28" marker-end="url(#a)"/>
+</g>
+<g font-size="14" font-weight="bold" letter-spacing="1.5" fill="#455365"><text x="52" y="101">01 / EVIDENCE</text><text x="337" y="101">02 / RESEARCH</text><text x="677" y="101">03 / PORTFOLIO</text><text x="677" y="227">04 / EXECUTION</text></g>
+<g font-size="21" font-weight="bold"><text x="52" y="136">Company files</text><text x="337" y="136">Six research roles</text><text x="677" y="131">Manager + reviewer</text></g>
+<g font-size="17"><text x="52" y="173">Price and volume</text><text x="52" y="201">SEC annual filings</text><text x="52" y="229">News and attention</text><text x="52" y="257">Positions and cash</text>
+<text x="337" y="173">Scout + strategist</text><text x="337" y="201">Headline classifier</text><text x="337" y="229">Analyst + skeptic</text><text x="337" y="257">Fundamental researcher</text>
+<text x="677" y="154">Targets across all stocks</text><text x="677" y="252">Rust checks limits and cash</text><text x="677" y="274">09:35 sells · 09:45 buys</text>
+<text x="54" y="355" fill="#ffe14d" font-weight="bold">05 / MEASURE</text><text x="219" y="355" fill="white">Ledger, next-session targets and five-session results against SPY</text>
+</g></g></svg>

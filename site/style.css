@@ -129,3 +129,23 @@ pre.transcript { white-space: pre-wrap; word-break: break-word; font: 500 12px/1
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two, .argue { grid-template-columns: minmax(0, 1fr); }
 }
+
+.diagram { display:block; width:100%; min-width:650px; max-width:960px; margin:16px auto; }
+#mix { display:flex; flex-wrap:wrap; gap:8px; }
+#mix span { background:var(--blue); padding:5px 10px; border-radius:5px; font-size:14px; text-transform:capitalize; }
+#mix b { font-family:var(--mono); }
+.forecast { background:#fff8cf; border-left:4px solid var(--yellow); padding:12px; margin:12px 0; font-size:.94rem; }
+.badge.open,.badge.add,.badge.replace { background:#d6f7e5; }
+.badge.trim,.badge.exit { background:#ffe3df; }
+#allocation,#outcomes { min-width:0; }
+main.wrap { padding-top:24px; padding-bottom:50px; }
+#view-ops, #view-desk, .notice { overflow-wrap:anywhere; }
+@media (max-width: 620px) {
+  .tabs { flex-basis:100%; flex-wrap:wrap; gap:4px; }
+  .bar { gap:5px; }
+  .tabs button { font-size:12px; padding:4px 8px; }
+  .card { padding:14px; }
+  .stats { gap:10px; }
+  .stat strong { font-size:1.18rem; white-space:normal; }
+  .barrow .num { font-size:12px; }
+}

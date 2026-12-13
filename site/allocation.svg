@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 800 436"><title>Current and proposed weights as percentages of account equity</title>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Arial,sans-serif" font-size="15" fill="#10151f">
+<text x="4" y="20">Stock</text><text x="108" y="20">Strategy</text><text x="271" y="20" text-anchor="end">Held</text><text x="669" y="20" text-anchor="end">Target</text><text x="703" y="20">Action</text><g transform="translate(0,32)"><text x="4" y="22" font-weight="bold">NFLX</text><text x="108" y="22">quality</text>
+<text x="271" y="22" text-anchor="end">0.00%</text><rect x="289" y="7" height="7" width="0.00" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="151.67" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">15.00%</text><text x="703" y="22" fill="#087f45" font-weight="bold">OPEN</text></g><g transform="translate(0,68)"><text x="4" y="22" font-weight="bold">TJX</text><text x="108" y="22">event</text>
+<text x="271" y="22" text-anchor="end">23.40%</text><rect x="289" y="7" height="7" width="236.60" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="151.67" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">15.00%</text><text x="703" y="22" fill="#b4382e" font-weight="bold">TRIM</text></g><g transform="translate(0,104)"><text x="4" y="22" font-weight="bold">AVGO</text><text x="108" y="22">quality</text>
+<text x="271" y="22" text-anchor="end">0.00%</text><rect x="289" y="7" height="7" width="0.00" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="109.50" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">10.83%</text><text x="703" y="22" fill="#087f45" font-weight="bold">OPEN</text></g><g transform="translate(0,140)"><text x="4" y="22" font-weight="bold">MU</text><text x="108" y="22">quality</text>
+<text x="271" y="22" text-anchor="end">0.00%</text><rect x="289" y="7" height="7" width="0.00" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="109.50" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">10.83%</text><text x="703" y="22" fill="#087f45" font-weight="bold">OPEN</text></g><g transform="translate(0,176)"><text x="4" y="22" font-weight="bold">PFG</text><text x="108" y="22">quality</text>
+<text x="271" y="22" text-anchor="end">0.00%</text><rect x="289" y="7" height="7" width="0.00" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="101.11" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">10.00%</text><text x="703" y="22" fill="#087f45" font-weight="bold">OPEN</text></g><g transform="translate(0,212)"><text x="4" y="22" font-weight="bold">TTWO</text><text x="108" y="22">event</text>
+<text x="271" y="22" text-anchor="end">26.03%</text><rect x="289" y="7" height="7" width="263.20" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="97.88" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">9.68%</text><text x="703" y="22" fill="#b4382e" font-weight="bold">TRIM</text></g><g transform="translate(0,248)"><text x="4" y="22" font-weight="bold">PANW</text><text x="108" y="22">quality</text>
+<text x="271" y="22" text-anchor="end">29.67%</text><rect x="289" y="7" height="7" width="300.00" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="93.23" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">9.22%</text><text x="703" y="22" fill="#b4382e" font-weight="bold">TRIM</text></g><g transform="translate(0,284)"><text x="4" y="22" font-weight="bold">NVDA</text><text x="108" y="22">quality</text>
+<text x="271" y="22" text-anchor="end">0.00%</text><rect x="289" y="7" height="7" width="0.00" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="84.33" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">8.34%</text><text x="703" y="22" fill="#087f45" font-weight="bold">OPEN</text></g><g transform="translate(0,320)"><text x="4" y="22" font-weight="bold">CRWD</text><text x="108" y="22">event</text>
+<text x="271" y="22" text-anchor="end">8.74%</text><rect x="289" y="7" height="7" width="88.37" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="57.13" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">5.65%</text><text x="703" y="22" fill="#b4382e" font-weight="bold">TRIM</text></g><g transform="translate(0,356)"><text x="4" y="22" font-weight="bold">QNT</text><text x="108" y="22">quality</text>
+<text x="271" y="22" text-anchor="end">6.44%</text><rect x="289" y="7" height="7" width="65.12" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="29.12" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">2.88%</text><text x="703" y="22" fill="#b4382e" font-weight="bold">TRIM</text></g><g transform="translate(0,392)"><text x="4" y="22" font-weight="bold">NET</text><text x="108" y="22">quality</text>
+<text x="271" y="22" text-anchor="end">5.73%</text><rect x="289" y="7" height="7" width="57.94" fill="#a3b3c9"/>
+<rect x="289" y="17" height="9" width="25.99" fill="#152338"/>
+<text x="669" y="22" text-anchor="end" font-weight="bold">2.57%</text><text x="703" y="22" fill="#b4382e" font-weight="bold">TRIM</text></g></g></svg>

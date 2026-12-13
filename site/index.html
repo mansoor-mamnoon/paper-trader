@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Paper Trader · Nemotron 3 Ultra</title>
-<meta name="description" content="A $1,000 paper account run by NVIDIA Nemotron 3 Ultra 550B across six agent roles, with a local Qwen3.5 9B fallback. Every decision is public.">
+<meta name="description" content="A $1,000 paper account run by NVIDIA Nemotron 3 Ultra 550B across eight agent roles, with a local Qwen3.5 9B fallback. Every decision is public.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap">
@@ -34,23 +34,30 @@
   <section class="view" id="view-today">
     <div class="hero">
       <h1>Nemotron 3 Ultra runs a <span class="mark">$1,000</span> paper account.</h1>
-      <p>The desk researches US stocks after the close and queues orders for the next open. Follow its holdings, returns and decisions below. Research and model transcripts are public.</p>
+      <p>Eight agents research individual US stocks and propose a portfolio after the close. Compare current holdings with the next session’s targets and inspect the evidence behind each trade.</p>
     </div>
     <div class="stats" id="stats"></div>
     <div class="card">
       <div class="head"><h2>Equity</h2><div class="legend"><span><i class="sw"></i>Account</span><span><i class="sw spy"></i>SPY yardstick (never held)</span></div></div>
       <svg id="chart" viewBox="0 0 900 260" role="img" aria-label="Account equity over time"></svg>
     </div>
+    <section id="allocation" class="card" hidden>
+      <div class="head"><h2>Proposed portfolio</h2><span class="label" id="plan-day"></span></div>
+      <div id="mix"></div>
+      <div class="scroll"><img class="diagram" alt="Current weights above proposed weights by stock" id="allocation-plot"></div>
+      <p class="small" id="review"></p>
+      <p class="small muted" id="constraints"></p>
+    </section>
+    <section id="outcomes" class="card" hidden></section>
     <div class="two">
       <div class="card"><div class="head"><h2>Holdings</h2><span class="label" id="held-count"></span></div><div class="scroll" id="holdings"></div></div>
-      <div class="card"><div class="head"><h2>Orders for the next open</h2></div><div id="pending"></div></div>
+      <div class="card"><div class="head"><h2>Next-session orders</h2></div><div id="pending"></div></div>
     </div>
     <div class="card">
       <div class="head"><h2>Today's decisions</h2><span class="label" id="today-day"></span></div>
       <p id="focus" class="small"></p>
       <ul class="list" id="decisions"></ul>
       <div id="note" class="small muted"></div>
-      <p class="small"><a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/SESSION-2026-11-23.md">November 23 exit review</a> · Latest replay: four holdings reviewed, zero sales proposed, zero exit checks. The original session proposed two sales, both blocked.</p>
     </div>
   </section>
 
@@ -93,19 +100,14 @@
   <section class="view" id="view-how" hidden>
     <div class="card">
       <h2>One trading day</h2>
-      <ol class="flow" style="margin-top:14px">
-        <li>Settle queued orders at the open, apply fees and slippage, and update holdings.</li>
-        <li>Screen US stocks using news, Reddit mentions, trending lists and trading activity. FinBERT scores headline sentiment.</li>
-        <li>Write sector notes and select candidates. Classify their headlines, then research each stock with an analyst and skeptic.</li>
-        <li>Review every holding and choose purchases. Check the evidence for orders and queue them for the next open.</li>
-      </ol>
+      <div class="scroll"><img class="diagram" src="architecture.svg" alt="Eight agent roles turn market data and filings into a reviewed stock portfolio and a cash ledger."></div>
     </div>
     <div class="two">
       <div class="card"><h2>The agents</h2><div class="scroll" id="agents" style="margin-top:10px"></div></div>
       <div class="card"><h2>Rules no model can change</h2><ul class="list small" id="rules" style="margin-top:6px"></ul></div>
     </div>
     <div class="card"><h2>Data sources</h2><ul class="list small" id="sources" style="margin-top:6px"></ul></div>
-    <div class="card"><h2>Models and scheduling</h2><p class="small" style="margin-top:8px">NVIDIA Nemotron 3 Ultra 550B handles all six research roles. Failed hosted questions go to local Qwen3.5 9B. GitHub Actions runs after the US close, with catch-up triggers and a watchdog for missed sessions. Scheduling delays and provider outages can interrupt a run.</p></div>
+    <div class="card"><h2>Models and scheduling</h2><p class="small" style="margin-top:8px">NVIDIA Nemotron 3 Ultra 550B handles eight agent roles. Failed hosted questions go to local Qwen3.5 9B. GitHub Actions runs after the US close, with catch-up triggers and a watchdog for missed sessions. Scheduling delays and provider outages can interrupt a run.</p></div>
     <div class="card"><h2>Project notes</h2><p class="small" style="margin-top:8px">The <a href="https://github.com/mansoor-mamnoon/paper-trader#readme">README</a> covers setup and operation. Detailed reviews are in <a href="https://github.com/mansoor-mamnoon/paper-trader/tree/main/docs">the project records</a>. No broker is connected. Free feeds can miss news, and models can make mistakes. Nothing here is investment advice.</p></div>
   </section>
 </main>
