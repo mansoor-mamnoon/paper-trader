@@ -115,6 +115,7 @@ pub struct Funnel {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Report {
+    pub research: crate::committee::Research,
     pub day: String,
     pub at: f64,
     /// Agent name to the model that played it.
@@ -494,8 +495,16 @@ pub fn validate_pending(store: &Store, state: &mut State, at: f64) -> Result<Vec
         let supported = reports
             .iter()
             .find(|r| (r.at - order.at).abs() < 1e-6)
-            .and_then(|r| r.cards.iter().find(|c| c.symbol == *symbol))
-            .is_some_and(agents::purchase_eligible);
+            .is_some_and(|r| {
+                if order.target_bps.is_some() {
+                    crate::committee::supported(r, symbol, order)
+                } else {
+                    r.cards
+                        .iter()
+                        .find(|c| c.symbol == *symbol)
+                        .is_some_and(agents::purchase_eligible)
+                }
+            });
         if !supported {
             store.event(at, "cancelled", &format!(
                 "Cancelled pending buy of {symbol}: signal-time report has no completed, unbroken bullish case; original decision retained"
