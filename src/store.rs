@@ -35,7 +35,7 @@ pub struct Position {
     /// Dollars paid in total, fees included.
     pub cost: f64,
     pub opened_at: f64,
-    /// What the holding would fetch if sold at the last close, after costs.
+    /// Current closing value. Legacy sessions estimated net liquidation proceeds.
     pub market_value: f64,
     pub unrealized_pnl: f64,
     /// The last close.
@@ -53,7 +53,7 @@ fn one() -> f64 {
     1.0
 }
 
-/// An order waiting for the next session's open.
+/// A day instruction for the next regular trading session.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Order {

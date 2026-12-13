@@ -231,6 +231,19 @@ fn run(db: &str, output: &str, force: bool, minutes: f64, as_of: Option<&str>) -
             None
         }
     };
+    if force && cutoff.is_none() && state.decided_session == market::day_of(settled) {
+        let brain = brain
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("forced research requires a model"))?;
+        paper_trader::redecision::run(&store, brain, &state.decided_session)?;
+        println!("{}", site::export(&store, output)?);
+        return Ok(());
+    }
+    if cutoff.is_some_and(|t| t <= state.last_at) {
+        anyhow::bail!(
+            "historical run requires a checkpoint preceding its cutoff, use redecide to repeat the most recent decision"
+        );
+    }
     let replay = cutoff.map(paper_trader::replay::AsOf::new);
     let feed: &dyn desk::Feed = match &replay {
         Some(feed) => feed,

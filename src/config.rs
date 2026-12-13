@@ -1,16 +1,16 @@
-//! Every number the account runs on, in one place.
+//! Screen and research settings. Portfolio caps live in portfolio.rs and the cash profile in execution.rs.
 
 /// The account started with this much simulated cash.
 pub const START_CASH: f64 = 1000.0;
-/// Fee charged on each side of a trade, as a share of its value.
+/// Legacy opening-order fee, as a share of trade value.
 pub const FEE: f64 = 0.001;
 /// Price moved against the account on each side of a trade.
 pub const SLIP: f64 = 0.002;
 /// Orders smaller than this many dollars are not placed.
 pub const MIN_ORDER: f64 = 1.0;
-/// The book holds at most this many stocks. Cash is allowed.
+/// Legacy news-only control position count.
 pub const MAX_POSITIONS: usize = 8;
-/// No purchase may take one stock above this share of the account.
+/// Legacy news-only control limit.
 pub const MAX_WEIGHT: f64 = 0.25;
 
 /// A stock must be at least this large to be bought.

@@ -1,6 +1,5 @@
-//! The books. Orders fill at the next session's open with a fee and slippage, sales fill
-//! before purchases; unallocated cash stays in the account. Nothing here chooses a
-//! stock: it carries out what the manager decided.
+//! Shared valuation, corporate events and legacy opening orders.
+//! The production target orders use the regular-session engine in execution.rs.
 
 use crate::config::{FEE, MAX_POSITIONS, MAX_WEIGHT, MIN_ORDER, SLIP, START_CASH};
 use crate::market::Quote;

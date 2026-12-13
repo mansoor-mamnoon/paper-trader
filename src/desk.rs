@@ -1,13 +1,13 @@
 //! One trading day, start to finish.
 //!
-//! 1. Settle: fill yesterday's orders at today's open and mark the book.
+//! 1. Process earlier orders in execution windows and mark the book.
 //! 2. Screen: rank every eligible stock by buzz.
 //! 3. Scouts write each sector's newsbook entry.
 //! 4. The strategist picks the sectors to trade.
 //! 5. The classifier labels the headlines of every holding and candidate.
 //! 6. The analyst makes a case for each stock and the skeptic attacks it.
-//! 7. The manager keeps or sells every holding and picks every purchase.
-//! 8. Orders are queued for the next open and everything is written to memory.
+//! 7. Forecast each company, allocate the entire portfolio and verify exposure.
+//! 8. Persist orders, forecasts, debate and the decision checkpoint together.
 
 use crate::agents::{self, Book, Card, Facts, Focus, Holding, Memory};
 use crate::broker;
@@ -32,6 +32,9 @@ use std::time::Instant;
 
 /// Where the day's data comes from. The live feed is the internet; tests use a fixture.
 pub trait Feed {
+    fn wall_clock(&self) -> Option<f64> {
+        None
+    }
     fn whole_book(&self) -> bool {
         true
     }
@@ -70,6 +73,9 @@ pub trait Feed {
 pub struct Live;
 
 impl Feed for Live {
+    fn wall_clock(&self) -> Option<f64> {
+        Some(store::now())
+    }
     fn statements(
         &self,
         symbols: &[String],
@@ -1081,6 +1087,14 @@ pub fn run_with_snapshot(
         let stage = Lap::start("financial statements and portfolio targets");
         report.research.financials = feed.statements(&researched, &day);
         crate::committee::decide(brain, &mut state, &mut report)?;
+        if let Some(now) = feed.wall_clock() {
+            let next = crate::calendar::next(day.parse()?);
+            if now >= crate::execution::timestamp(next, 35) as f64 {
+                anyhow::bail!(
+                    "research finished after the execution window, refusing to backdate orders"
+                );
+            }
+        }
         report.metrics.stages.push(stage.end());
         return finish(store, &mut state, report, Some(brain), started);
     }
