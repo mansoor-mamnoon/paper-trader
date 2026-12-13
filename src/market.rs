@@ -304,21 +304,21 @@ pub fn first_open_day(now: DateTime<Utc>) -> chrono::NaiveDate {
     use chrono::Timelike;
     let local = now.with_timezone(&New_York);
     let today = local.date_naive();
-    if (local.hour(), local.minute()) >= SESSION_SETTLED {
+    if (local.hour(), local.minute()) >= (crate::calendar::close_hour(today), SESSION_SETTLED.1) {
         today.succ_opt().unwrap_or(today)
     } else {
         today
     }
 }
 
-/// When the most recent weekday session settled (16:30 New York) at or before `now`.
+/// When the most recent exchange session ended plus thirty minutes at or before `now`.
 pub fn last_settled(now: DateTime<Utc>) -> DateTime<Utc> {
-    use chrono::{Datelike, TimeZone, Weekday};
+    use chrono::TimeZone;
     let mut day = now.with_timezone(&New_York).date_naive();
     loop {
-        let weekday = !matches!(day.weekday(), Weekday::Sat | Weekday::Sun);
+        let weekday = crate::calendar::trading(day);
         let settled = day
-            .and_hms_opt(SESSION_SETTLED.0, SESSION_SETTLED.1, 0)
+            .and_hms_opt(crate::calendar::close_hour(day), SESSION_SETTLED.1, 0)
             .and_then(|t| New_York.from_local_datetime(&t).earliest())
             .map(|t| t.with_timezone(&Utc));
         if let Some(settled) = settled.filter(|t| weekday && *t <= now) {

@@ -30,7 +30,8 @@ impl AsOf {
 
 /// Drop bars and corporate actions from after the cutoff.
 pub fn truncate(mut quote: Quote, cutoff: f64) -> Option<Quote> {
-    quote.bars.retain(|b| b.at < cutoff);
+    let last = market::last_settled(chrono::DateTime::from_timestamp(cutoff as i64, 0)?);
+    quote.bars.retain(|b| b.at < last.timestamp() as f64);
     quote.actions.retain(|a| a.date < cutoff);
     (quote.bars.len() >= 21).then_some(quote)
 }
@@ -202,7 +203,15 @@ mod tests {
 
     #[test]
     fn nothing_after_the_cutoff_survives() {
-        let cut = truncate(quote(40), 300.0).unwrap();
+        let base = chrono::DateTime::parse_from_rfc3339("2026-12-11T14:30:00Z")
+            .unwrap()
+            .timestamp() as f64;
+        let mut history = quote(40);
+        for (i, b) in history.bars.iter_mut().enumerate() {
+            b.at = base + (i as f64 - 30.) * 86400.;
+        }
+        history.actions[0].date += base + 86400.;
+        let cut = truncate(history, base + 3600.).unwrap();
         assert_eq!(cut.bars.len(), 30);
         assert!(cut.actions.is_empty());
         assert!(truncate(quote(40), 150.0).is_none());
