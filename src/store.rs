@@ -636,6 +636,11 @@ impl Store {
         )
     }
 
+    pub fn clear_calls(&self, day: &str) -> Result<()> {
+        self.db.execute("DELETE FROM calls WHERE day=?", [day])?;
+        Ok(())
+    }
+
     pub fn record_calls(&self, day: &str, calls: &[Call]) -> Result<()> {
         for call in calls {
             self.db.execute(

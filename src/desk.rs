@@ -32,6 +32,16 @@ use std::time::Instant;
 
 /// Where the day's data comes from. The live feed is the internet; tests use a fixture.
 pub trait Feed {
+    fn whole_book(&self) -> bool {
+        true
+    }
+    fn statements(
+        &self,
+        _symbols: &[String],
+        _day: &str,
+    ) -> BTreeMap<String, crate::fundamentals::Financials> {
+        BTreeMap::new()
+    }
     fn windows(&self, _state: &State) -> crate::execution::Prices {
         crate::execution::Prices::new()
     }
@@ -60,6 +70,13 @@ pub trait Feed {
 pub struct Live;
 
 impl Feed for Live {
+    fn statements(
+        &self,
+        symbols: &[String],
+        day: &str,
+    ) -> BTreeMap<String, crate::fundamentals::Financials> {
+        crate::fundamentals::research(symbols, day.parse().expect("session date"))
+    }
     fn windows(&self, state: &State) -> crate::execution::Prices {
         crate::execution::fetch(state)
     }
@@ -742,7 +759,7 @@ pub fn run_with_snapshot(
     report.funnel.listed = listings.len();
     report.funnel.eligible = eligible.len();
     report.funnel.screened = ranked.len();
-    report.buzz = ranked.iter().take(25).cloned().collect();
+    report.buzz.clone_from(&ranked);
     let mut members: BTreeMap<&str, Vec<&Listing>> = BTreeMap::new();
     for listing in &eligible {
         members
@@ -921,6 +938,47 @@ pub fn run_with_snapshot(
         .cloned()
         .collect();
     candidates.extend(wildcards);
+    if feed.whole_book() {
+        // One large, liquid name per sector, independent of attention. Also let
+        // medium-term strength surface away from single-day breakouts.
+        let mut picked: BTreeSet<_> = state.positions.keys().cloned().collect();
+        picked.extend(candidates.iter().map(|b| b.listing.symbol.clone()));
+        let mut extra = Vec::new();
+        for sector in &SECTORS {
+            if let Some(b) = all_scored
+                .iter()
+                .filter(|b| {
+                    !picked.contains(&b.listing.symbol)
+                        && sectors::sector_of(&b.listing).id == sector.id
+                })
+                .max_by(|a, b| a.listing.market_cap.total_cmp(&b.listing.market_cap))
+            {
+                picked.insert(b.listing.symbol.clone());
+                extra.push(b.clone());
+            }
+        }
+        let mut trend: Vec<_> = ranked
+            .iter()
+            .filter(|b| !picked.contains(&b.listing.symbol))
+            .filter_map(|b| Some((b, quotes.get(&b.listing.symbol)?.change(20)?)))
+            .filter(|(_, r)| *r > 0.)
+            .collect();
+        trend.sort_by(|a, b| b.1.total_cmp(&a.1));
+        extra.extend(trend.into_iter().take(4).map(|(b, _)| b.clone()));
+        let need: BTreeSet<_> = extra
+            .iter()
+            .map(|b| b.listing.symbol.clone())
+            .filter(|s| !quotes.contains_key(s))
+            .collect();
+        if !need.is_empty() {
+            quotes.extend(feed.histories(&need).0);
+        }
+        candidates.extend(
+            extra
+                .into_iter()
+                .filter(|b| quotes.get(&b.listing.symbol).is_some_and(Quote::is_stock)),
+        );
+    }
     report.funnel.candidates = candidates.len();
     report.metrics.stages.push(stage.end());
 
@@ -1015,49 +1073,21 @@ pub fn run_with_snapshot(
             rebuttal: None,
         });
     }
+    debate(brain, &mut report, minutes, started);
+    report.metrics.stages.push(stage.end());
+    if feed.whole_book() {
+        let stage = Lap::start("financial statements and portfolio targets");
+        report.research.financials = feed.statements(&researched, &day);
+        crate::committee::decide(brain, &mut state, &mut report)?;
+        report.metrics.stages.push(stage.end());
+        return finish(store, &mut state, report, Some(brain), started);
+    }
+    // Original news-only policy retained for controlled comparisons.
     let notes: BTreeMap<String, SectorNote> = report
         .newsbook
         .iter()
         .map(|n| (n.sector.clone(), n.clone()))
         .collect();
-    let argued = map_questions(brain, &report.cards, |brain, original| {
-        let mut card = original.clone();
-        let mut problems = Vec::new();
-        // A zero budget means every candidate is researched. Finite budgets still reserve
-        // time for the manager; holdings are always reviewed.
-        if minutes > 0.0
-            && card.holding.is_none()
-            && started.elapsed().as_secs_f64() > minutes * 60.0 * 0.75
-        {
-            problems.push(format!(
-                "Ran short of time before {} could be argued",
-                card.symbol
-            ));
-            return (card, problems);
-        }
-        let note = notes.get(&card.sector);
-        match agents::analyst(brain, &card, note, &day) {
-            Ok(case) => {
-                // Each skeptic sees its own analyst's completed case. Other stocks can
-                // progress independently; the manager waits until all workers finish.
-                match agents::skeptic(brain, &card, &case, note, &day) {
-                    Ok(rebuttal) => card.rebuttal = Some(rebuttal),
-                    Err(error) => {
-                        problems.push(format!("Skeptic failed on {}: {error}", card.symbol));
-                    }
-                }
-                card.case = Some(case);
-            }
-            Err(error) => problems.push(format!("Analyst failed on {}: {error}", card.symbol)),
-        }
-        (card, problems)
-    });
-    report.cards.clear();
-    for (card, problems) in argued {
-        report.cards.push(card);
-        report.problems.extend(problems);
-    }
-    report.metrics.stages.push(stage.end());
 
     // 7. The manager decides.
     let stage = Lap::start("manager decides the book");
@@ -1213,6 +1243,51 @@ pub fn run_with_snapshot(
     finish(store, &mut state, report, Some(brain), started)
 }
 
+fn debate(brain: &dyn Brain, report: &mut Report, minutes: f64, started: Instant) {
+    let day = report.day.as_str();
+    let notes: BTreeMap<String, SectorNote> = report
+        .newsbook
+        .iter()
+        .map(|n| (n.sector.clone(), n.clone()))
+        .collect();
+    let argued = map_questions(brain, &report.cards, |brain, original| {
+        let mut card = original.clone();
+        let mut problems = Vec::new();
+        // A zero budget means every candidate is researched. Finite budgets still reserve
+        // time for the manager; holdings are always reviewed.
+        if minutes > 0.0
+            && card.holding.is_none()
+            && started.elapsed().as_secs_f64() > minutes * 60.0 * 0.75
+        {
+            problems.push(format!(
+                "Ran short of time before {} could be argued",
+                card.symbol
+            ));
+            return (card, problems);
+        }
+        let note = notes.get(&card.sector);
+        match agents::analyst(brain, &card, note, day) {
+            Ok(case) => {
+                // Each skeptic sees its own analyst's completed case. Other stocks can
+                // progress independently; the manager waits until all workers finish.
+                match agents::skeptic(brain, &card, &case, note, day) {
+                    Ok(rebuttal) => card.rebuttal = Some(rebuttal),
+                    Err(error) => {
+                        problems.push(format!("Skeptic failed on {}: {error}", card.symbol));
+                    }
+                }
+                card.case = Some(case);
+            }
+            Err(error) => problems.push(format!("Analyst failed on {}: {error}", card.symbol)),
+        }
+        (card, problems)
+    });
+    report.cards.clear();
+    for (card, problems) in argued {
+        report.cards.push(card);
+        report.problems.extend(problems);
+    }
+}
 /// Write the day to memory: journal, transcripts, report and state, in one transaction.
 fn finish(
     store: &Store,
@@ -1276,6 +1351,9 @@ fn finish(
             text: report.note.clone(),
         })?;
     }
+    if report.research.replay {
+        store.clear_calls(&report.day)?;
+    }
     store.record_calls(&report.day, &calls)?;
     store.put_report(&report.day, report.at, &serde_json::to_string(&report)?)?;
     store.save(state)?;
@@ -1329,6 +1407,9 @@ mod tests {
     }
 
     impl Feed for Fixture {
+        fn whole_book(&self) -> bool {
+            false
+        }
         fn listings(&self) -> Result<Vec<Listing>> {
             Ok(self.listings.clone())
         }

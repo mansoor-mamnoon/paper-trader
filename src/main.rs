@@ -168,7 +168,11 @@ fn run(db: &str, output: &str, force: bool, minutes: f64, as_of: Option<&str>) -
     let now = chrono::Utc::now();
     let settled = market::last_settled(now).timestamp() as f64;
     let state = store.load()?;
-    if cutoff.is_none() && !force && state.engine == store::ENGINE && state.last_at >= settled {
+    if cutoff.is_none()
+        && !force
+        && state.engine == store::ENGINE
+        && state.decided_session == market::day_of(settled)
+    {
         println!("The desk already ran after the latest session, so this run does nothing.");
         site::export(&store, output)?;
         return Ok(());
