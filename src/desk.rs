@@ -2355,4 +2355,114 @@ mod tests {
         );
         assert_eq!(tape(&[]), "no eligible stocks");
     }
+    // Exercise the production policy across a Friday ballot and Monday fills,
+    // including the statement-independent momentum sleeve and persisted rechecks.
+    #[test]
+    fn stock_portfolio_friday_to_monday() {
+        struct Tape {
+            day: chrono::NaiveDate,
+        }
+        impl Feed for Tape {
+            fn listings(&self) -> Result<Vec<Listing>> {
+                let mut rows = vec![];
+                for (i, sector) in ["Finance", "Health Care", "Industrials", "Consumer Staples"]
+                    .iter()
+                    .enumerate()
+                {
+                    for j in 0..3 {
+                        rows.push(stock(&format!("AC{i}{j}"), sector, "", 3.));
+                    }
+                }
+                rows.push(Listing {
+                    symbol: "SPY".into(),
+                    name: "Broad ETF".into(),
+                    ..stock("SPY", "", "", 5.)
+                });
+                Ok(rows)
+            }
+            fn funds(&self) -> BTreeSet<String> {
+                ["SPY".into()].into()
+            }
+            fn attention(&self) -> (BTreeMap<String, Attention>, Vec<SourceNote>) {
+                Default::default()
+            }
+            fn histories(
+                &self,
+                symbols: &BTreeSet<String>,
+            ) -> (BTreeMap<String, Quote>, BTreeMap<String, String>) {
+                let mut q = bars(52., 3e6);
+                let shift = crate::execution::timestamp(self.day, 30) as f64 - q.last().unwrap().at;
+                for b in &mut q.bars {
+                    b.at += shift;
+                }
+                (
+                    symbols.iter().map(|s| (s.clone(), q.clone())).collect(),
+                    BTreeMap::new(),
+                )
+            }
+            fn windows(&self, state: &State) -> crate::execution::Prices {
+                state
+                    .pending
+                    .keys()
+                    .map(|s| {
+                        (
+                            s.clone(),
+                            crate::execution::Window {
+                                sell: Some(52.),
+                                buy: Some(52.),
+                                whole_only: false,
+                            },
+                        )
+                    })
+                    .collect()
+            }
+            fn ticker_news(&self, syms: &BTreeSet<String>) -> BTreeMap<String, Vec<Headline>> {
+                fixture().ticker_news(syms)
+            }
+            fn topic_news(&self, q: &str) -> (Vec<Headline>, &'static str) {
+                fixture().topic_news(q)
+            }
+        }
+        let db = Store::open(":memory:").unwrap();
+        let model = Scripted::new(|role, subject, user, schema| match role {
+            Agent::Fundamental => Ok(
+                json!({"beat_spy_pct":52,"excess_bps":30,"downside_bps":300,"quality":false,"thesis":"Price trend","invalidation":"Trend fails"}),
+            ),
+            Agent::Manager => {
+                let rows = schema["properties"]["choices"]["items"]["properties"]["symbol"]["enum"]
+                    .as_array()
+                    .unwrap();
+                Ok(
+                    json!({"choices": rows.iter().map(|s|json!({"symbol":s,"sleeve":"momentum","desired_bps":834,"reason":"Momentum","replaces":""})).collect::<Vec<_>>(),"note":"Diversified"}),
+                )
+            }
+            Agent::Reviewer => Ok(json!({"block":[],"reason":"Confirmed portfolio"})),
+            _ => brain().ask(role, subject, "", user, schema),
+        });
+        let friday = crate::execution::date(AT);
+        let report = run(&db, Some(&model), &Tape { day: friday }, AT, 0.).unwrap();
+        assert_eq!(report.research.plan.unwrap().cash_bps, 0);
+        assert_eq!(db.load().unwrap().pending.len(), 12);
+        assert_eq!(db.fill_count().unwrap(), 0);
+        let monday = crate::calendar::next(friday);
+        run(
+            &db,
+            Some(&model),
+            &Tape { day: monday },
+            AT + 3. * 86400.,
+            0.,
+        )
+        .unwrap();
+        let result = db.load().unwrap();
+        assert_eq!(result.positions.len(), 12);
+        assert!(!result.positions.contains_key("SPY"));
+        assert!(result.cash >= 0. && result.cash < 1.);
+        assert_eq!(db.fill_count().unwrap(), 12);
+        assert_eq!(crate::outcomes::summary(&db).unwrap()["recorded"], 24);
+        assert!(
+            db.fills(12).unwrap().iter().all(|f| f.at
+                == crate::execution::timestamp(monday, 45) as f64
+                && f.signal_at == AT)
+        );
+    }
 }
