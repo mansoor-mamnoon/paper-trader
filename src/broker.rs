@@ -44,6 +44,14 @@ pub(crate) fn corporate_actions(
             {
                 let ratio = numerator / denominator;
                 position.quantity *= ratio;
+                for lot in state
+                    .funding
+                    .locked
+                    .iter_mut()
+                    .filter(|l| l.symbol == symbol)
+                {
+                    lot.quantity *= ratio;
+                }
                 position.entry /= ratio;
                 store.event(
                     at,
@@ -253,20 +261,27 @@ pub fn settle_with_mergers(
     }
     let pending = std::mem::take(&mut state.pending);
     let mut waiting = BTreeMap::new();
-    let mut buys = Vec::new();
+    let mut sessions = BTreeMap::<i64, Vec<_>>::new();
     for (symbol, order) in pending {
+        if order.target_bps.is_some() {
+            waiting.insert(symbol, order);
+            continue;
+        }
         let opening = quotes
             .get(&symbol)
             .and_then(|q| opening_after(q, order.at))
             .filter(|bar| {
-                !mergers
-                    .iter()
-                    .any(|m| m.symbol == symbol && bar.at >= m.effective)
+                bar.at <= at
+                    && !mergers
+                        .iter()
+                        .any(|m| m.symbol == symbol && bar.at >= m.effective)
             })
             .map(|bar| (bar.at, bar.open));
         match (order.side.as_str(), opening) {
-            ("SELL", Some((bar_at, open))) => sell(store, state, &symbol, &order, bar_at, open)?,
-            ("BUY", Some((bar_at, open))) => buys.push((symbol, order, bar_at, open)),
+            ("SELL" | "BUY", Some((bar_at, open))) => sessions
+                .entry(bar_at as i64)
+                .or_default()
+                .push((symbol, order, bar_at, open)),
             ("BUY", None) if at - order.at > STALE_ORDER_DAYS * 86400.0 => {
                 store.event(
                     at,
@@ -281,21 +296,35 @@ pub fn settle_with_mergers(
             }
         }
     }
-    let equity = state.equity();
-    let weights: Vec<f64> = buys.iter().map(|(_, o, _, _)| o.weight.max(0.0)).collect();
-    let rooms: Vec<f64> = buys
-        .iter()
-        .map(|(symbol, _, _, _)| {
-            let held = state.positions.get(symbol).map_or(0.0, |p| p.market_value);
-            (MAX_WEIGHT * equity - held).max(0.0)
-        })
-        .collect();
-    let budgets = allocate(state.cash, &weights, &rooms);
-    for ((symbol, order, bar_at, open), budget) in buys.into_iter().zip(budgets) {
-        if budget >= MIN_ORDER {
-            buy(store, state, &symbol, &order, bar_at, open, budget)?;
-        } else {
-            waiting.insert(symbol, order);
+    for batch in sessions.into_values() {
+        let mut buys = Vec::new();
+        for (symbol, order, bar_at, open) in batch {
+            if order.side == "SELL" {
+                sell(store, state, &symbol, &order, bar_at, open)?;
+            } else {
+                buys.push((symbol, order, bar_at, open));
+            }
+        }
+        let equity = state.equity();
+        let weights: Vec<f64> = buys.iter().map(|(_, o, _, _)| o.weight.max(0.0)).collect();
+        let rooms: Vec<f64> = buys
+            .iter()
+            .map(|(symbol, _, _, _)| {
+                let held = state.positions.get(symbol).map_or(0.0, |p| p.market_value);
+                (MAX_WEIGHT * equity - held).max(0.0)
+            })
+            .collect();
+        let budgets = allocate(state.cash, &weights, &rooms);
+        for ((symbol, order, bar_at, open), budget) in buys.into_iter().zip(budgets) {
+            if budget >= MIN_ORDER {
+                buy(store, state, &symbol, &order, bar_at, open, budget)?;
+            } else {
+                store.event(
+                    bar_at,
+                    "expired",
+                    &format!("{symbol} had no available buying power at its open"),
+                )?;
+            }
         }
     }
     state.pending = waiting;
@@ -307,7 +336,11 @@ pub fn settle_with_mergers(
         if let Some(last) = quotes.get(symbol).and_then(Quote::last) {
             position.mark = Some(last.close);
             position.price_at = Some(last.at);
-            position.market_value = liquidation(position.quantity, last.close);
+            position.market_value = if state.decided_session.is_empty() {
+                liquidation(position.quantity, last.close)
+            } else {
+                position.quantity * last.close
+            };
         }
         position.unrealized_pnl = position.market_value - position.cost;
     }
@@ -590,6 +623,38 @@ mod tests {
         assert_eq!(store.fills(10).unwrap().len(), 3);
         assert_eq!(store.equity_curve().unwrap().len(), 1);
         assert!((state.benchmark_value.unwrap() - START_CASH).abs() < 1e-9);
+    }
+
+    #[test]
+    fn no_future_funding() {
+        let store = Store::open(":memory:").unwrap();
+        let mut state = State {
+            cash: 0.,
+            ..State::default()
+        };
+        state
+            .positions
+            .insert("OLD".into(), held("OLD", 10., 1000.));
+        queue(
+            &mut state,
+            &[("OLD".into(), "exit".into())].into(),
+            &[("NEW".into(), buy_order(50., 1.))].into(),
+            50.,
+        );
+        settle(
+            &store,
+            &mut state,
+            &[
+                ("OLD".into(), quote(&[(200., 100., 100.)])),
+                ("NEW".into(), quote(&[(100., 100., 100.)])),
+            ]
+            .into(),
+            250.,
+        )
+        .unwrap();
+        assert!(state.positions.is_empty());
+        assert_eq!(store.fill_count().unwrap(), 1);
+        assert!(state.pending.is_empty());
     }
 
     #[test]

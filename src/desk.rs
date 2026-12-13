@@ -32,6 +32,9 @@ use std::time::Instant;
 
 /// Where the day's data comes from. The live feed is the internet; tests use a fixture.
 pub trait Feed {
+    fn windows(&self, _state: &State) -> crate::execution::Prices {
+        crate::execution::Prices::new()
+    }
     fn cash_mergers(
         &self,
         _state: &State,
@@ -57,6 +60,9 @@ pub trait Feed {
 pub struct Live;
 
 impl Feed for Live {
+    fn windows(&self, state: &State) -> crate::execution::Prices {
+        crate::execution::fetch(state)
+    }
     fn cash_mergers(
         &self,
         state: &State,
@@ -646,10 +652,33 @@ pub fn run_with_snapshot(
     report.problems.extend(discovery.problems);
     let lap = Lap::quiet("books: settle and fill orders");
     let fills_before = store.fill_count()?;
+    let windows = feed.windows(&state);
     let settlement = store.begin_settlement(&state)?;
     take_over(store, &mut state, at)?;
     audit_pending_exits(store, brain, &mut state, at)?;
     validate_pending(store, &mut state, at)?;
+    if let Some(signal) = state
+        .pending
+        .values()
+        .find(|o| o.target_bps.is_some())
+        .map(|o| o.at)
+    {
+        let session = crate::calendar::next(crate::execution::date(signal));
+        let before = crate::execution::timestamp(session, 35) as f64;
+        let mut prices = windows;
+        for m in &discovery.mergers {
+            if m.effective <= before {
+                prices.remove(&m.symbol);
+            }
+        }
+        for s in state.positions.keys().cloned().collect::<Vec<_>>() {
+            if let Some(q) = quotes.get(&s) {
+                broker::corporate_actions(store, &mut state, &s, q, before.min(at))?;
+            }
+        }
+        crate::execution::execute(store, &mut state, &prices, at)?;
+    }
+    state.funding.advance(crate::execution::date(at));
     broker::settle_with_mergers(store, &mut state, &quotes, at, &discovery.mergers)?;
     for (symbol, cik) in discovery.identities {
         if let Some(p) = state.positions.get_mut(&symbol) {
