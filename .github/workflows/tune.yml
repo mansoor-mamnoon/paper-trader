@@ -1,5 +1,5 @@
 name: Measure concurrency and replay
-run-name: Measure DeepSeek concurrency before Thursday-Friday replay
+run-name: Measure hosted concurrency before isolated replay
 on:
   workflow_dispatch:
     inputs:
@@ -30,11 +30,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --locked
-      - name: Snapshot the public model queue
-        continue-on-error: true
-        run: |
-          curl -fsS --max-time 15 'https://buildapi.ngc.nvidia.com/v2/predict/queues/models/qc69jvmznzxy/deepseek-v4.1-flash' > provider-queue.json
-          date -u +%FT%TZ > provider-queue-at.txt
       - name: Compare one, two and four workers and repeat the serial baseline
         id: benchmark
         env:
@@ -48,14 +43,12 @@ jobs:
           name: concurrency-measurements
           path: |
             concurrency.json
-            provider-queue.json
-            provider-queue-at.txt
           if-no-files-found: warn
       - name: Choose the next action directly from the completed report
         if: always() && !cancelled()
         id: next
-        run: python3 scripts/tuning_next.py concurrency.json >> "$GITHUB_OUTPUT"
-      - name: Start the sequential replay with the measured worker count
+        run: ./target/release/paper-trader tuning-next concurrency.json >> "$GITHUB_OUTPUT"
+      - name: Start the isolated replay with the measured worker count
         if: "!cancelled() && steps.next.outcome == 'success' && steps.next.outputs.workers != ''"
         env:
           GH_TOKEN: ${{ github.token }}

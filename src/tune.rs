@@ -23,7 +23,7 @@ pub struct Round {
 
 impl Round {
     fn reliable(&self) -> bool {
-        !self.samples.is_empty() && self.samples.iter().all(|s| s.correct)
+        !self.samples.is_empty() && self.samples.iter().all(|s| s.correct && s.error.is_none())
     }
     fn goodput(&self) -> f64 {
         self.samples.iter().filter(|s| s.correct).count() as f64 / self.seconds.max(0.001)
@@ -138,9 +138,65 @@ pub fn run(levels: &str, samples: usize, timeout: u64, output: &str) -> Result<(
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+struct Measurement {
+    timeout_seconds: u64,
+    selected_workers: Option<usize>,
+    rounds: Vec<Round>,
+}
+
+/// Refuse partial reports, and recheck the last observation before dispatch.
+pub fn next_action(body: &str) -> Result<String> {
+    let data: Measurement = serde_json::from_str(body)?;
+    anyhow::ensure!(
+        data.rounds.iter().map(|r| r.workers).eq([1, 2, 4, 1])
+            && data.rounds.iter().all(|r| r.samples.len() == 4),
+        "incomplete measurement"
+    );
+    anyhow::ensure!(
+        data.selected_workers == select(&data.rounds),
+        "selection inconsistent with measured performance"
+    );
+    Ok(match data.selected_workers {
+        Some(n) => format!("workers={n}"),
+        None => match data.timeout_seconds {
+            180 => "deadline=600".into(),
+            600 => "deadline=900".into(),
+            _ => String::new(),
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bounded_follow_up_and_verified_measurements() {
+        let mut rounds = [1, 2, 4, 1].map(|n| round(n, 10., false));
+        let report = |timeout, selected: Option<usize>, data: &[Round]| {
+            serde_json::to_string(&Report {
+                model: "test",
+                timeout_seconds: timeout,
+                retries: 0,
+                rounds: data,
+                selected_workers: selected,
+            })
+            .unwrap()
+        };
+        assert!(next_action(&report(180, None, &rounds[..3])).is_err());
+        for (t, next) in [(180, "deadline=600"), (600, "deadline=900"), (900, "")] {
+            assert_eq!(next_action(&report(t, None, &rounds)).unwrap(), next);
+        }
+        rounds[0] = round(1, 1., true);
+        assert!(next_action(&report(180, Some(1), &rounds)).is_err());
+        rounds[1] = round(2, 1., true);
+        assert_eq!(
+            next_action(&report(180, Some(2), &rounds)).unwrap(),
+            "workers=2"
+        );
+        rounds[1].samples[0].error = Some("provider error".into());
+        assert!(next_action(&report(180, Some(2), &rounds)).is_err());
+    }
     fn round(workers: usize, seconds: f64, correct: bool) -> Round {
         Round {
             workers,

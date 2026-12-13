@@ -105,6 +105,12 @@ gh workflow run account.yml --ref main
 
 To repeat the most recent evening, use **Stock paper account → Run workflow → repeat_day** with the recorded session date. The workflow archives the original database, runs the eight roles on a temporary copy and checks fills, trades and equity before promotion. It preserves the prior accounting while replacing that evening’s proposals. It uses the saved screen, dated headlines, measured prices and SEC annual filings dated before the session. The original screen may have retained only a subset of the market. Repeating a decision is retrospective research. A new model can contain knowledge from later dates.
 
+For a research-only comparison, run the **Isolated portfolio replay** workflow. It writes an artifact and has read-only repository permissions. The Rust `verify` command checks the manager’s plan against the serialized orders and optionally compares the balances, fills, equity history and closed trades with an original database.
+
+```sh
+./target/release/paper-trader verify --db trial/account.sqlite --previous snapshot/account.sqlite
+```
+
 ## Reading the record
 
 The [historical reviews](docs/) document earlier policies. The series spans several models, changes in valuation and execution rules, and reruns. An archived result cannot establish a profitable strategy. Model forecasts are uncalibrated. Use the [run log](https://github.com/mansoor-mamnoon/paper-trader/actions) to investigate missing or delayed updates.

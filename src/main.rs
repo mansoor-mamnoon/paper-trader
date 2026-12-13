@@ -77,6 +77,8 @@ enum Cli {
         /// One or more headlines
         text: Vec<String>,
     },
+    /// Read a completed concurrency report and emit a bounded workflow action
+    TuningNext { report: String },
     /// Measure hosted concurrency on known-answer questions without retries or fallback
     Tune {
         #[arg(long, default_value = "1,2,4,1")]
@@ -166,6 +168,13 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cli::Bench { models } => bench(&models),
+        Cli::TuningNext { report } => {
+            let action = paper_trader::tune::next_action(&std::fs::read_to_string(report)?)?;
+            if !action.is_empty() {
+                println!("{action}");
+            }
+            Ok(())
+        }
         Cli::Tune {
             levels,
             samples,
