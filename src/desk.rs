@@ -1495,6 +1495,9 @@ mod tests {
                         .collect();
                     json!({"sell": sell})
                 }
+                (Agent::Fundamental | Agent::Reviewer, _) => {
+                    anyhow::bail!("unexpected allocation request")
+                }
                 (Agent::Manager, _) => json!({"note": "Betting on chips."}),
             })
         })

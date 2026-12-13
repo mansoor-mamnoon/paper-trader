@@ -22,16 +22,20 @@ pub enum Agent {
     Skeptic,
     /// Decides: keeps or sells every holding and picks every purchase.
     Manager,
+    Fundamental,
+    Reviewer,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 6] = [
+    pub const ALL: [Agent; 8] = [
         Agent::Scout,
         Agent::Strategist,
         Agent::Classifier,
         Agent::Analyst,
         Agent::Skeptic,
         Agent::Manager,
+        Agent::Fundamental,
+        Agent::Reviewer,
     ];
 
     pub fn name(self) -> &'static str {
@@ -41,6 +45,8 @@ impl Agent {
             Agent::Classifier => "classifier",
             Agent::Analyst => "analyst",
             Agent::Skeptic => "skeptic",
+            Agent::Fundamental => "fundamental",
+            Agent::Reviewer => "reviewer",
             Agent::Manager => "manager",
         }
     }
@@ -53,7 +59,9 @@ impl Agent {
             Agent::Classifier => "Labels every headline: what kind of catalyst, how much buzz",
             Agent::Analyst => "Makes the case for owning each stock",
             Agent::Skeptic => "Attacks the analyst's case",
-            Agent::Manager => "Keeps or sells every holding and picks every purchase",
+            Agent::Manager => "Chooses a complete portfolio of individual companies",
+            Agent::Fundamental => "Checks financial quality and forecasts relative returns",
+            Agent::Reviewer => "Verifies substitutions, funding and source support",
         }
     }
 }
@@ -192,6 +200,8 @@ pub fn default_for(agent: Agent) -> &'static ModelSpec {
         | Agent::Classifier
         | Agent::Analyst
         | Agent::Skeptic
+        | Agent::Fundamental
+        | Agent::Reviewer
         | Agent::Manager => "qwen3.5-9b",
     };
     by_id(id).expect("model registered")

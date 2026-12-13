@@ -13,6 +13,7 @@ pub mod cash_mergers;
 pub mod config;
 pub mod desk;
 pub mod execution;
+pub mod fundamentals;
 pub mod http;
 pub mod llm;
 pub mod market;

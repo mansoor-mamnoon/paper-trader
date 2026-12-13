@@ -35,7 +35,7 @@ struct Issuer {
     ticker: String,
 }
 
-fn identities() -> Result<BTreeMap<String, u64>> {
+pub(crate) fn identities() -> Result<BTreeMap<String, u64>> {
     let issuers: BTreeMap<String, Issuer> =
         serde_json::from_str(&fetch("https://www.sec.gov/files/company_tickers.json")?)?;
     let mut counts = BTreeMap::new();

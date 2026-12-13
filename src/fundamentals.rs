@@ -1,0 +1,141 @@
+//! Annual SEC XBRL facts. Conservatively exclude filings on the cutoff date
+//! because Company Facts supplies filing dates without acceptance times.
+use crate::{cash_mergers, http};
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{collections::BTreeMap, time::Duration};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Financials {
+    pub cik: u64,
+    pub period: NaiveDate,
+    pub filed: NaiveDate,
+    pub revenue_usd: f64,
+    pub net_income_usd: f64,
+    pub operating_cash_usd: f64,
+    pub revenue_growth_pct: Option<f64>,
+}
+impl Financials {
+    pub fn profitable(&self) -> bool {
+        self.net_income_usd > 0. && self.operating_cash_usd > 0. && self.revenue_usd > 0.
+    }
+}
+
+type Annual = BTreeMap<NaiveDate, (NaiveDate, f64)>;
+
+fn annual(v: &Value, tags: &[&str], day: NaiveDate) -> Annual {
+    let mut rows = Annual::new();
+    for tag in tags {
+        for item in v["facts"]["us-gaap"][tag]["units"]["USD"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let date = |field: &str| item[field].as_str()?.parse::<NaiveDate>().ok();
+            let (Some(filed), Some(start), Some(end), Some(amount)) = (
+                date("filed"),
+                date("start"),
+                date("end"),
+                item["val"].as_f64(),
+            ) else {
+                continue;
+            };
+            if filed >= day
+                || end > filed
+                || !matches!(item["form"].as_str(), Some("10-K" | "10-K/A"))
+                || !(350..=380).contains(&(end - start).num_days())
+            {
+                continue;
+            }
+            if rows.get(&end).is_none_or(|(old, _)| filed > *old) {
+                rows.insert(end, (filed, amount));
+            }
+        }
+    }
+    rows
+}
+
+fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
+    if data["cik"].as_u64() != Some(cik) {
+        return None;
+    }
+    let sales = annual(
+        data,
+        &[
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "Revenues",
+            "SalesRevenueNet",
+        ],
+        day,
+    );
+    let earnings = annual(data, &["NetIncomeLoss", "ProfitLoss"], day);
+    let cash = annual(data, &["NetCashProvidedByUsedInOperatingActivities"], day);
+    let (&period, &(filed, revenue_usd)) = sales.last_key_value()?;
+    if (day - period).num_days() > 550 {
+        return None;
+    }
+    let &(ef, net_income_usd) = earnings.get(&period)?;
+    let &(cf, operating_cash_usd) = cash.get(&period)?;
+    let revenue_growth_pct = sales
+        .range(..period)
+        .next_back()
+        .filter(|(end, (_, v))| *v > 0. && (350..=380).contains(&(period - **end).num_days()))
+        .map(|(_, (_, v))| 100. * (revenue_usd / v - 1.));
+    Some(Financials {
+        cik,
+        period,
+        filed: filed.max(ef).max(cf),
+        revenue_usd,
+        net_income_usd,
+        operating_cash_usd,
+        revenue_growth_pct,
+    })
+}
+
+pub fn research(symbols: &[String], cutoff: NaiveDate) -> BTreeMap<String, Financials> {
+    let Ok(ids) = cash_mergers::identities() else {
+        return BTreeMap::new();
+    };
+    let mut result = BTreeMap::new();
+    for s in symbols {
+        let Some(&cik) = ids.get(&s.replace('.', "-")) else {
+            continue;
+        };
+        std::thread::sleep(Duration::from_millis(135));
+        let url = format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json");
+        if let Ok(data) = http::get(&url, Duration::from_secs(20))
+            && let Ok(v) = serde_json::from_str::<Value>(&data)
+            && let Some(facts) = extract(&v, cik, cutoff)
+        {
+            result.insert(s.clone(), facts);
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn cutoff_and_matching_period() {
+        let line = json!({"units":{"USD":[
+            {"start":"2024-01-01","end":"2024-12-31","filed":"2025-02-01","val":80,"form":"10-K"},
+            {"start":"2025-01-01","end":"2025-12-31","filed":"2026-02-01","val":100,"form":"10-K"},
+            {"start":"2025-01-01","end":"2025-12-31","filed":"2026-12-11","val":-10,"form":"10-K/A"}
+        ]}});
+        let mut data = json!({"cik":12,"facts":{"us-gaap":{"Revenues":line,"NetIncomeLoss":line,"NetCashProvidedByUsedInOperatingActivities":line}}});
+        let day = "2026-12-11".parse::<NaiveDate>().unwrap();
+        let f = extract(&data, 12, day).unwrap();
+        assert!(f.profitable());
+        assert_eq!(f.revenue_growth_pct, Some(25.));
+        assert!(
+            !extract(&data, 12, day.succ_opt().unwrap())
+                .unwrap()
+                .profitable()
+        );
+        data["facts"]["us-gaap"]["NetIncomeLoss"] = Value::Null;
+        assert!(extract(&data, 12, day).is_none());
+    }
+}
