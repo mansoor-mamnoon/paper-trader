@@ -1140,6 +1140,7 @@ pub fn run_with_snapshot(
                 sector: card.map(|c| c.sector.clone()).unwrap_or_default(),
                 thesis: case.map(|c| c.thesis.clone()).unwrap_or_default(),
                 catalyst: case.map(|c| c.catalyst.clone()).unwrap_or_default(),
+                target_bps: None,
                 exit_checked: false,
             },
         );

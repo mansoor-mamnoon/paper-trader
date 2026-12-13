@@ -57,6 +57,8 @@ fn one() -> f64 {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Order {
+    /// Whole-book target. None identifies a legacy relative-weight order.
+    pub target_bps: Option<u32>,
     /// `BUY` or `SELL`.
     pub side: String,
     /// A sale passed the exit fact check, or is required by the position-count cap.
@@ -76,6 +78,8 @@ pub struct Order {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
+    pub funding: crate::execution::Funding,
+    pub decided_session: String,
     /// Which engine last wrote the state. Empty for the desk this one replaced.
     pub engine: String,
     pub cash: f64,
@@ -98,6 +102,8 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         State {
+            funding: crate::execution::Funding::default(),
+            decided_session: String::new(),
             engine: String::new(),
             cash: START_CASH,
             positions: BTreeMap::new(),

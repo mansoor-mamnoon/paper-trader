@@ -17,7 +17,7 @@ pub fn liquidation(quantity: f64, price: f64) -> f64 {
 }
 
 /// Apply splits and dividends dated after a holding was opened, once each.
-fn corporate_actions(
+pub(crate) fn corporate_actions(
     store: &Store,
     state: &mut State,
     symbol: &str,
@@ -101,7 +101,7 @@ fn sell(
     close_trade(store, position, bar_at, price, pnl, &order.reason)
 }
 
-fn close_trade(
+pub(crate) fn close_trade(
     store: &Store,
     position: Position,
     at: f64,
@@ -389,7 +389,8 @@ pub fn queue(
     buys: &BTreeMap<String, Order>,
     at: f64,
 ) {
-    state.pending.clear();
+    // A fresh ballot must not erase an unfilled instruction.
+    state.pending.retain(|_, order| order.at < at);
     for (symbol, reason) in sells {
         if state.positions.contains_key(symbol) {
             state.pending.insert(
@@ -462,6 +463,7 @@ mod tests {
             sector: "chips".into(),
             thesis: "thesis".into(),
             catalyst: "deal".into(),
+            target_bps: None,
             exit_checked: false,
         }
     }
