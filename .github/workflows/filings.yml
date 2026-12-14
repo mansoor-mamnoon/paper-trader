@@ -1,5 +1,11 @@
 name: Archive reported financials
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      extra:
+        type: string
+        description: Optional additional company symbols separated by commas
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -18,8 +24,9 @@ jobs:
       - run: cargo build --release --locked
       - name: Collect dated US GAAP facts serially
         env:
+          EXTRA: ${{ inputs.extra }}
           SEC_CONTACT: ${{ vars.SEC_CONTACT }}
-        run: ./target/release/paper-trader filings --cache historical
+        run: ./target/release/paper-trader filings --cache historical --extra "$EXTRA"
       - uses: actions/upload-artifact@v6
         with:
           name: reported-facts

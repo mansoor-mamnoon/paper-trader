@@ -19,6 +19,9 @@ enum Cli {
     },
     /// Cache dated SEC financial records for the historical stock universe
     Filings {
+        /// Additional ticker symbols separated by commas
+        #[arg(long, default_value = "")]
+        extra: String,
         #[arg(long)]
         cache: String,
     },
@@ -136,7 +139,9 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
-        Cli::Filings { cache } => paper_trader::filings::fetch(std::path::Path::new(&cache)),
+        Cli::Filings { cache, extra } => {
+            paper_trader::filings::fetch(std::path::Path::new(&cache), &extra)
+        }
         Cli::Study { cache, fetch } => {
             println!(
                 "{}",

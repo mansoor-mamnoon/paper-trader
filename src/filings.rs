@@ -1,6 +1,6 @@
 //! Compact local archive of reported facts. Keep every filing date and revision,
 //! then select the available version separately at each research cutoff.
-use crate::{cash_mergers, http, study};
+use crate::{http, issuers, study};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::Path, time::Duration};
@@ -14,6 +14,7 @@ fn compact(mut data: Value, cik: u64) -> Option<Value> {
         matches!(
             k.as_str(),
             "RevenueFromContractWithCustomerExcludingAssessedTax"
+                | "RevenueFromContractWithCustomerIncludingAssessedTax"
                 | "Revenues"
                 | "SalesRevenueNet"
                 | "NetIncomeLoss"
@@ -21,14 +22,28 @@ fn compact(mut data: Value, cik: u64) -> Option<Value> {
                 | "NetCashProvidedByUsedInOperatingActivities"
         )
     });
-    Some(json!({"cik":cik,"facts":{"us-gaap":gaap}}))
+    let facts = std::mem::take(gaap);
+    Some(
+        json!({"archive_version":2,"cik":cik,"issuer":data["entityName"],"facts":{"us-gaap":facts}}),
+    )
 }
 
-pub fn fetch(root: &Path) -> Result<()> {
+pub fn fetch(root: &Path, extra: &str) -> Result<()> {
     let dir = root.join("sec");
     fs::create_dir_all(&dir)?;
-    let (_, symbols) = study::roster(root, true)?;
-    let ids = cash_mergers::identities()?;
+    let (_, mut symbols) = study::roster(root, true)?;
+    for s in extra.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        ensure!(
+            s.len() <= 12
+                && s.as_bytes()[0].is_ascii_uppercase()
+                && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'.'),
+            "invalid extra symbol"
+        );
+        symbols.insert(s.to_owned());
+    }
+    let directory = issuers::directory()?;
+    let ids = &directory.companies;
+    let mut by_cik = std::collections::BTreeMap::new();
     let mut saved = 0;
     let mut errors = 0;
     let mut consecutive = 0;
@@ -39,11 +54,17 @@ pub fn fetch(root: &Path) -> Result<()> {
             continue;
         };
         let file = dir.join(format!("{s}.json"));
+        if let Some(earlier) = by_cik.get(&cik) {
+            fs::copy(earlier, &file)?;
+            saved += 1;
+            continue;
+        }
         if fs::read(&file)
             .ok()
             .and_then(|x| serde_json::from_slice::<Value>(&x).ok())
-            .is_some_and(|v| v["cik"].as_u64() == Some(cik))
+            .is_some_and(|v| v["cik"].as_u64() == Some(cik) && v["archive_version"] == 2)
         {
+            by_cik.insert(cik, file);
             saved += 1;
             continue;
         }
@@ -56,7 +77,8 @@ pub fn fetch(root: &Path) -> Result<()> {
         if let Some(data) = result {
             let tmp = file.with_extension("tmp");
             fs::write(&tmp, serde_json::to_vec(&data)?)?;
-            fs::rename(tmp, file)?;
+            fs::rename(tmp, &file)?;
+            by_cik.insert(cik, file);
             consecutive = 0;
             saved += 1;
             if saved % 50 == 0 {
