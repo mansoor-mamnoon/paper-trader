@@ -341,6 +341,9 @@ function portfolio(d) {
     const mix = {quality:0, momentum:0, event:0, cash:p.cash_bps};
     for (const t of p.targets) if (t.target_bps) mix[t.choice.sleeve] = (mix[t.choice.sleeve] || 0) + t.target_bps;
     $("mix").innerHTML = Object.entries(mix).map(([k,v]) => `<span>${esc(k)} <b>${(v/100).toFixed(2)}%</b></span>`).join("");
+    const sim = d.flat_price_preview;
+    $("preview").hidden = !sim;
+    if (sim) $("preview").textContent = `If prices stay flat on ${sim.day}, the simulator fills ${sim.fills} of ${sim.orders} orders, trades ${usd(sim.traded)}, charges ${usd(sim.cost)} in slippage and leaves ${usd(sim.cash)} cash. Actual prices and availability can change.`;
     const vetoes = Object.entries(p.blocks || {}).map(([symbol,reason]) => symbol + " · " + reason);
     $("review").textContent = ["Reviewer · " + p.review, ...vetoes].join(" ");
     $("constraints").textContent = [...p.constraints, "Settled cash " + usd(d.funding?.settled)].join(" ");
