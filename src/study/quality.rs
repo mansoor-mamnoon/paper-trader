@@ -217,6 +217,11 @@ fn panel(
                 .iter()
                 .filter_map(|s| Some((s.clone(), trend::observe(tape.get(s)?, spy, day)?)))
                 .collect();
+            ensure!(
+                observations.len() > 250,
+                "insufficient matched prices on {day}"
+            );
+            let before = covered;
             let mut rows = BTreeMap::new();
             universe += names.len();
             decisions += 1;
@@ -232,6 +237,10 @@ fn panel(
                     }
                 }
             }
+            ensure!(
+                covered - before >= 100,
+                "insufficient dated issuer coverage on {day}"
+            );
             qualified += rows.len();
             let ranking = ranks(&rows, false);
             let prices = ranks(&rows, true);
@@ -290,6 +299,49 @@ fn panel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn newer_contraction_overrides_last_annual_growth() {
+        use crate::fundamentals::Quarter;
+        let mut f = Financials {
+            cik: 1,
+            period: "2025-12-31".parse().unwrap(),
+            filed: "2026-02-20".parse().unwrap(),
+            revenue_usd: 100.,
+            net_income_usd: 10.,
+            operating_cash_usd: 20.,
+            revenue_growth_pct: Some(12.),
+            newer_quarter: Some(Quarter {
+                period: "2026-03-31".parse().unwrap(),
+                filed: "2026-05-01".parse().unwrap(),
+                revenue_usd: 20.,
+                net_income_usd: 2.,
+                revenue_growth_yoy_pct: Some(-3.),
+                prior_year_net_income_usd: Some(2.),
+            }),
+        };
+        let mut o = Observation {
+            signal: trend::Signal {
+                score: 2.,
+                day_return: 0.01,
+                volatility: 0.2,
+                above_200: 0.1,
+                excess_12_1: 0.1,
+                excess_6_1: 0.2,
+            },
+            returns: vec![],
+        };
+        assert!(factors(&f, &o).is_none());
+        f.newer_quarter.as_mut().unwrap().revenue_growth_yoy_pct = None;
+        assert_eq!(factors(&f, &o).unwrap(), [0.1, 0.2, 12., 2.]);
+        o.signal.day_return = -0.08;
+        assert!(factors(&f, &o).is_none());
+        o.signal.day_return = 0.05;
+        assert!(factors(&f, &o).is_none());
+        o.signal.day_return = 0.;
+        f.operating_cash_usd = 0.;
+        assert!(factors(&f, &o).is_none());
+    }
+
     #[test]
     fn each_calendar_has_an_initial_position_and_distinct_review_dates() {
         let months = |i| {
