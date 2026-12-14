@@ -16,6 +16,12 @@ pub fn record(db: &Store, report: &Report) -> Result<()> {
         return Ok(());
     };
     let (start, end) = window(report.day.parse()?);
+    // A full rerun can drop symbols. Do not count a superseded target
+    // alongside its replacement. The archived database retains the ballot.
+    db.db.execute(
+        "DELETE FROM predictions WHERE day=? AND excess IS NULL",
+        [&report.day],
+    )?;
     let mut ranked: Vec<_> = report.cards.iter().collect();
     ranked.sort_by(|a, b| b.facts.buzz.total_cmp(&a.facts.buzz));
     let count = plan.targets.iter().filter(|t| t.target_bps > 0).count();
@@ -132,6 +138,27 @@ pub fn summary(db: &Store) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::{execution::timestamp, market::Bar};
+    #[test]
+    fn replacing_the_book_removes_only_unscored_rows_for_that_day() {
+        let db = Store::open(":memory:").unwrap();
+        db.db
+            .execute_batch(
+                "INSERT INTO predictions VALUES
+        ('2026-12-11','A','2026-12-14','2026-12-18',0.5,1000,1,'{}',NULL),
+        ('2026-12-10','B','2026-12-11','2026-12-17',0.5,1000,1,'{}',NULL),
+        ('2026-12-11','C','2026-12-14','2026-12-18',0.5,1000,1,'{}',0.1)",
+            )
+            .unwrap();
+        let mut report = Report {
+            day: "2026-12-11".into(),
+            ..Report::default()
+        };
+        report.research.plan = Some(crate::portfolio::Plan::default());
+        record(&db, &report).unwrap();
+        assert_eq!(summary(&db).unwrap()["recorded"], 2);
+        assert_eq!(summary(&db).unwrap()["scored"], 1);
+    }
+
     #[test]
     fn score_only_after_fifth_session_with_matched_prices() {
         let db = Store::open(":memory:").unwrap();
