@@ -17,3 +17,9 @@ The SEC ticker directory is current. Excluding ambiguous issuers and missing his
 The original price cache also includes September 1 through December 11, 2026. As a separate check, carry the continuous portfolios past the August 31 close with the final August membership frozen for new selections. Compare cumulative returns through December 11 without annualizing this short interval. The period includes dates already examined in the live account. It is neither blind nor a true forward record.
 
 Measure dependence on individual winners by excluding each stock that the continuous quarterly rule selected, one at a time, and replaying every allocation without that stock through August 31. Report the range of realized annualized growth rates across those exclusions. Do not use this test to screen out particular stocks. It measures fragility, including changes to subsequent decisions.
+
+## Reproduction
+
+Use the price cache from the [monthly study](RESEARCH.md). Run `cargo run --release --locked -- filings --cache PATH` with a valid SEC research contact in `SEC_CONTACT`. The manual **Archive reported financials** workflow also produces these files. Extract its JSON files into `PATH/sec/`. The downloader skips valid files already on disk. It records the tags needed by the shared Rust parser and keeps amendments with their filing dates. Keep the same cache for subsequent runs.
+
+Run `cargo run --release --locked --offline -- quality --cache PATH` without network access. The archive needs daily prices through December 11 and sufficient earlier bars for 253 matched sessions before January 2018. The test checks for over 250 aligned histories and at least 100 companies with dated records each month. An incomplete download should never silently report a full test. The price provider's rolling window and later data revisions can change the result.
