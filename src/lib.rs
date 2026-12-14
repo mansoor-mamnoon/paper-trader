@@ -30,6 +30,7 @@ pub mod progress;
 pub mod redecision;
 pub mod remote;
 pub mod replay;
+pub mod risk;
 pub mod sectors;
 pub mod sentiment;
 pub mod site;

@@ -22,6 +22,7 @@ fn read(path: &str) -> Result<Store> {
 
 pub fn check_targets(state: &State, r: &Report) -> Result<()> {
     let plan = r.research.plan.as_ref().context("no portfolio plan")?;
+    r.research.screen.audit(plan, &r.day)?;
     let mut names = BTreeSet::new();
     let mut totals = BTreeMap::new();
     let mut orders = BTreeSet::new();

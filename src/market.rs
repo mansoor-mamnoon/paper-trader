@@ -415,13 +415,17 @@ pub fn parse_history(payload: &Value, open_day: chrono::NaiveDate) -> Result<Quo
     })
 }
 
-/// Three months of daily bars for one symbol.
+/// Two years of daily bars for a full prior-year signal.
 pub fn history(symbol: &str) -> Result<Quote> {
     let ticker = http::encode(&symbol.replace('.', "-"));
     let url = format!(
-        "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=3mo&interval=1d&includePrePost=false&events=div%2Csplits"
+        "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=2y&interval=1d&includePrePost=false&events=div%2Csplits"
     );
     let payload: Value = serde_json::from_str(&http::get_retry(&url, Duration::from_secs(20), 2)?)?;
+    anyhow::ensure!(
+        payload["chart"]["result"][0]["meta"]["symbol"] == symbol.replace('.', "-"),
+        "ticker mismatch"
+    );
     parse_history(&payload, first_open_day(Utc::now()))
 }
 
