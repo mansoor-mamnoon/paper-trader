@@ -33,6 +33,39 @@ pub fn check_targets(state: &State, r: &Report) -> Result<()> {
             names.insert(s) && s != "SPY" && t.target_bps <= NAME,
             "invalid or duplicate stock {s}"
         );
+        ensure!(
+            t.current_bps == crate::portfolio::current(state, s)
+                && r.cards
+                    .iter()
+                    .any(|c| &c.symbol == s && c.sector == t.sector),
+            "incorrect starting weight or sector for {s}"
+        );
+        ensure!(
+            t.target_bps <= t.choice.desired_bps,
+            "target above authorized weight for {s}"
+        );
+        if plan.blocks.contains_key(s) || plan.omitted.contains(s) {
+            ensure!(
+                state.positions.contains_key(s)
+                    && t.target_bps <= t.current_bps
+                    && t.choice.sleeve == "retained"
+                    && t.choice.desired_bps == t.current_bps.max(1),
+                "unauthorized change to protected position {s}"
+            );
+        }
+        if !t.choice.replaces.is_empty() {
+            ensure!(
+                t.action == "REPLACE"
+                    && t.target_bps > 0
+                    && plan
+                        .targets
+                        .iter()
+                        .any(|other| other.choice.symbol == t.choice.replaces
+                            && other.action == "EXIT"
+                            && other.target_bps == 0),
+                "unpaired replacement {s}"
+            );
+        }
         let sector = totals.entry(&t.sector).or_insert(0);
         *sector += t.target_bps;
         ensure!(*sector <= SECTOR, "sector exceeds cap");
@@ -107,6 +140,31 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
     if let Some(original) = previous {
         let prior = read(original)?;
         let old = prior.load()?;
+        if r.research.reused_calls > 0 {
+            let (original_day, body) = prior
+                .reports(1)?
+                .pop()
+                .context("missing original research")?;
+            let original: Report = serde_json::from_str(&body)?;
+            ensure!(
+                original_day == day
+                    && r.research.forecasts == original.research.forecasts
+                    && r.research.financials == original.research.financials,
+                "saved research changed during the vote"
+            );
+            let research = |list: Vec<crate::llm::Call>| {
+                list.into_iter()
+                    .filter(|c| c.agent != "manager" && c.agent != "reviewer")
+                    .collect::<Vec<_>>()
+            };
+            let old_calls = research(prior.calls(&day)?);
+            ensure!(
+                old_calls.len() == r.research.reused_calls
+                    && serde_json::to_value(&old_calls)?
+                        == serde_json::to_value(research(calls.clone()))?,
+                "reused calls differ"
+            );
+        }
         ensure!(
             state.positions == old.positions
                 && state.cash == old.cash

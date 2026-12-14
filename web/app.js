@@ -313,7 +313,7 @@ function portfolio(d) {
   $("allocation").hidden = !p;
   $("outcomes").hidden = !o?.recorded;
   if (p) {
-    $("plan-day").textContent = d.latest.day + (research.replay ? " · Rerun" : "");
+    $("plan-day").textContent = d.latest.day + (research.reused_calls ? ` · New vote using ${research.reused_calls} saved research calls` : research.replay ? " · Rerun" : "");
     $("allocation-plot").src = "allocation.svg?v=" + d.generated_at;
     const mix = {quality:0, momentum:0, event:0, cash:p.cash_bps};
     for (const t of p.targets) if (t.target_bps) mix[t.choice.sleeve] = (mix[t.choice.sleeve] || 0) + t.target_bps;

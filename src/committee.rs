@@ -29,6 +29,7 @@ pub struct Research {
     pub forecasts: BTreeMap<String, Forecast>,
     pub plan: Option<Plan>,
     pub replay: bool,
+    pub reused_calls: usize,
 }
 
 fn schema(fields: &Value) -> Value {

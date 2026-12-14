@@ -1367,7 +1367,12 @@ pub(crate) fn finish(
             text: report.note.clone(),
         })?;
     }
-    if report.research.replay {
+    if report.research.reused_calls > 0 {
+        store.db.execute(
+            "DELETE FROM calls WHERE day=? AND agent IN ('manager','reviewer')",
+            [&report.day],
+        )?;
+    } else if report.research.replay {
         for note in &report.newsbook {
             store.write_note(note)?;
         }

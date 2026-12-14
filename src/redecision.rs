@@ -152,6 +152,64 @@ fn snapshot(store: &Store, day: &str) -> Result<Report> {
     Ok(report)
 }
 
+/// Repeat the last two roles with the original forecasts and issuer evidence.
+/// The archive keeps the original ballot. Only new manager and reviewer calls
+/// count towards this run's timings.
+pub fn revote(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
+    let started = Instant::now();
+    let mut report = saved(store, day)?;
+    let mut state = store.load()?;
+    let deadline = execution::timestamp(crate::calendar::next(day.parse()?), 35) as f64;
+    ensure!(
+        store::now() < deadline,
+        "cannot replace a decision after the execution window begins"
+    );
+    ensure!(
+        state.decided_session == day
+            && report.research.plan.is_some()
+            && report
+                .cards
+                .iter()
+                .all(|c| report.research.forecasts.contains_key(&c.symbol))
+            && report
+                .research
+                .financials
+                .values()
+                .all(|f| f.filed < execution::date(report.at)),
+        "a complete dated portfolio and forecasts are required"
+    );
+    let prior = store.calls(day)?;
+    report.research.reused_calls = prior
+        .iter()
+        .filter(|c| c.agent != "manager" && c.agent != "reviewer")
+        .count();
+    ensure!(
+        report.research.reused_calls > 0,
+        "missing prior transcripts"
+    );
+    report.research.replay = true;
+    report.research.plan = None;
+    report.decisions.clear();
+    report.note.clear();
+    report.metrics = Metrics {
+        trading: report.metrics.trading,
+        ..Metrics::default()
+    };
+    let before = state.clone();
+    state.pending.clear();
+    for a in [Agent::Manager, Agent::Reviewer] {
+        report.models.insert(a.name().into(), brain.model_name(a));
+    }
+    let stage = Lap::start("review saved forecasts and correct portfolio targets");
+    committee::vote(brain, &mut state, &mut report)?;
+    report.metrics.stages.push(stage.end());
+    ensure!(
+        store.load()? == before && store::now() < deadline,
+        "ledger or trading window advanced during review"
+    );
+    desk::finish(store, &mut state, report, Some(brain), started)
+}
+
 pub fn run(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
     let started = Instant::now();
     let mut report = snapshot(store, day)?;
