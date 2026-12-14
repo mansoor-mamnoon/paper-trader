@@ -1,4 +1,5 @@
 //! Frozen monthly selection experiment. No model answers or future returns enter the rank.
+pub mod quality;
 use crate::{
     http, market,
     trend::{self, Session},

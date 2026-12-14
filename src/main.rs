@@ -12,6 +12,11 @@ use serde_json::json;
 #[derive(Parser)]
 #[command(version, about)]
 enum Cli {
+    /// Compare quarterly stock ranks using cached SEC filings and prices
+    Quality {
+        #[arg(long)]
+        cache: String,
+    },
     /// Cache dated SEC financial records for the historical stock universe
     Filings {
         #[arg(long)]
@@ -122,6 +127,15 @@ enum Cli {
 
 fn main() -> Result<()> {
     match Cli::parse() {
+        Cli::Quality { cache } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&paper_trader::study::quality::run(
+                    std::path::Path::new(&cache)
+                )?)?
+            );
+            Ok(())
+        }
         Cli::Filings { cache } => paper_trader::filings::fetch(std::path::Path::new(&cache)),
         Cli::Study { cache, fetch } => {
             println!(

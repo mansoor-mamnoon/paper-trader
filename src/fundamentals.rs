@@ -89,7 +89,7 @@ fn periods(v: &Value, tags: &[&str], day: NaiveDate, quarterly: bool) -> Periods
     rows
 }
 
-fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
+pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
     if data["cik"].as_u64() != Some(cik) {
         return None;
     }

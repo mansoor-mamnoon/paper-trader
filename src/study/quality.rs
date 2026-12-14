@@ -1,0 +1,252 @@
+//! Profitability, growth and lagged price ranks. All four factors use
+//! information available at the prior close, before the simulated trade.
+use super::{Book, Membership, Tape};
+use crate::{
+    fundamentals::Financials,
+    trend::{self, Observation},
+};
+use anyhow::{Context, Result, ensure};
+use chrono::{Datelike, NaiveDate};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, fs, path::Path};
+
+fn factors(f: &Financials, o: &Observation) -> Option<[f64; 4]> {
+    if !f.profitable() || o.signal.day_return >= trend::GAP || o.signal.day_return <= -0.08 {
+        return None;
+    }
+    let growth = f
+        .newer_quarter
+        .as_ref()
+        .and_then(|q| q.revenue_growth_yoy_pct)
+        .or(f.revenue_growth_pct)?;
+    let row = [
+        f.net_income_usd / f.revenue_usd,
+        f.operating_cash_usd / f.revenue_usd,
+        growth,
+        o.signal.score,
+    ];
+    (growth > 0. && row.iter().all(|v| v.is_finite())).then_some(row)
+}
+
+/// Double the midrank to keep tied scores exact. Symbols break only final ties.
+fn ranks(rows: &BTreeMap<String, [f64; 4]>, price_only: bool) -> Vec<String> {
+    let mut totals: BTreeMap<_, usize> = rows.keys().map(|s| (s, 0)).collect();
+    let mut order: Vec<_> = rows.iter().collect();
+    for col in (if price_only { 3 } else { 0 })..4 {
+        order.sort_by(|(_, a), (_, b)| a[col].total_cmp(&b[col]));
+        let mut start = 0;
+        while start < order.len() {
+            let mut end = start + 1;
+            while end < order.len() && order[start].1[col] == order[end].1[col] {
+                end += 1;
+            }
+            for (symbol, _) in &order[start..end] {
+                *totals.get_mut(symbol).unwrap() += start + end - 1;
+            }
+            start = end;
+        }
+    }
+    let mut names: Vec<_> = rows.keys().cloned().collect();
+    names.sort_by_key(|s| std::cmp::Reverse(totals[s]));
+    names
+}
+
+type Reports = BTreeMap<String, BTreeMap<NaiveDate, Financials>>;
+
+pub fn run(root: &Path) -> Result<Value> {
+    let (roster, symbols) = super::roster(root, false)?;
+    let (tape, missing) = super::prices(root, &symbols, false)?;
+    let dates: Vec<_> = tape["SPY"]
+        .windows(2)
+        .filter(|p| p[0].day.month() != p[1].day.month() && p[1].day.year() >= 2018)
+        .map(|p| p[0].day)
+        .collect();
+    ensure!(
+        dates.len() == 104,
+        "incomplete 2018 through August 2026 calendar"
+    );
+    let inputs = tape
+        .keys()
+        .filter(|s| s.as_str() != "SPY" && root.join("sec").join(format!("{s}.json")).is_file())
+        .collect::<Vec<_>>();
+    ensure!(inputs.len() > 200, "incomplete issuer archive");
+    let rows = crate::parallel::map(&inputs, 4, |s| -> Result<_> {
+        let v: Value =
+            serde_json::from_slice(&fs::read(root.join("sec").join(format!("{s}.json")))?)?;
+        let cik = v["cik"].as_u64().context("missing CIK")?;
+        let mut reports = BTreeMap::new();
+        for &date in &dates {
+            if roster
+                .range(..=date)
+                .next_back()
+                .is_some_and(|(_, names)| names.contains(*s))
+                && let Some(f) = crate::fundamentals::extract(&v, cik, date)
+            {
+                reports.insert(date, f);
+            }
+        }
+        Ok(((*s).clone(), reports))
+    });
+    let reports: Reports = rows.into_iter().collect::<Result<_>>()?;
+    let mut panels = vec![];
+    for (name, start, end) in super::PANELS {
+        panels.push(panel(
+            &tape,
+            &roster,
+            &reports,
+            name,
+            start.parse()?,
+            end.parse()?,
+        )?);
+    }
+    let absent = tape
+        .keys()
+        .filter(|s| s.as_str() != "SPY" && !reports.contains_key(*s))
+        .collect::<Vec<_>>();
+    Ok(
+        json!({"histories":tape.len()-1,"missing_prices":missing.len(),"issuer_files":reports.len(),
+        "missing_issuer":absent,"panels":panels}),
+    )
+}
+
+const STRATEGIES: [&str; 7] = [
+    "quarterly",
+    "stress",
+    "monthly",
+    "shift_one",
+    "shift_two",
+    "filtered_price",
+    "price_only",
+];
+
+fn rebalance(index: usize, month: u32, first: bool) -> bool {
+    first
+        || match index {
+            2 => true,
+            3 => month % 3 == 2,
+            4 => month.is_multiple_of(3),
+            _ => month % 3 == 1,
+        }
+}
+
+fn panel(
+    tape: &Tape,
+    roster: &Membership,
+    reports: &Reports,
+    name: &str,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Value> {
+    let spy = &tape["SPY"];
+    let mut index = Book::start();
+    let mut books: [Book; 7] = std::array::from_fn(|_| Book::start());
+    let mut months = BTreeMap::new();
+    let (mut days, mut universe, mut covered, mut qualified, mut decisions) = (0, 0, 0, 0, 0);
+    let mut picks_log = BTreeMap::new();
+    for pair in spy
+        .windows(2)
+        .filter(|p| p[1].day >= from && p[1].day <= to)
+    {
+        let (day, next) = (pair[0].day, pair[1].day);
+        let mut trades: [Option<Vec<String>>; 7] = std::array::from_fn(|_| None);
+        if day.month() != next.month() {
+            let names = &roster
+                .range(..=day)
+                .next_back()
+                .context("missing membership")?
+                .1;
+            let observations: BTreeMap<_, _> = names
+                .iter()
+                .filter_map(|s| Some((s.clone(), trend::observe(tape.get(s)?, spy, day)?)))
+                .collect();
+            let mut rows = BTreeMap::new();
+            universe += names.len();
+            decisions += 1;
+            for (s, o) in &observations {
+                if let Some(f) = reports.get(s).and_then(|m| m.get(&day)) {
+                    ensure!(
+                        f.filed < day && f.newer_quarter.as_ref().is_none_or(|q| q.filed < day),
+                        "post-cutoff filing for {s}"
+                    );
+                    covered += 1;
+                    if let Some(v) = factors(f, o) {
+                        rows.insert(s.clone(), v);
+                    }
+                }
+            }
+            qualified += rows.len();
+            let ranking = ranks(&rows, false);
+            let prices = ranks(&rows, true);
+            for (i, book) in books.iter().enumerate() {
+                if !rebalance(i, next.month(), days == 0) {
+                    continue;
+                }
+                let held = |s: &str| book.shares.contains_key(s);
+                let picks = if i == 6 {
+                    trend::with_buffer(&observations, 12, held)
+                } else {
+                    let order = if i == 5 { &prices } else { &ranking };
+                    let refs = order.iter().map(|s| (s, &observations[s])).collect();
+                    trend::select(&observations, refs, 12, held)
+                };
+                if i == 0 {
+                    picks_log.insert(next, picks.clone());
+                }
+                trades[i] = Some(picks);
+            }
+        }
+        for (i, book) in books.iter_mut().enumerate() {
+            book.step(
+                tape,
+                next,
+                trades[i].as_deref(),
+                if i == 1 { 0.005 } else { 0.002 },
+                12,
+            );
+        }
+        index.benchmark(tape, next, days == 0, pair[1].close)?;
+        months.insert(
+            (next.year(), next.month()),
+            (books[0].yearly[&next.year()], index.yearly[&next.year()]),
+        );
+        days += 1;
+    }
+    ensure!(decisions > 0 && covered > 0, "missing study inputs");
+    let years = f64::from(days) / 252.;
+    let mut result = json!({"panel":name,"from":from,"to":to,"membership_months":universe,"paired_months":covered,
+        "eligible_months":qualified,"months":decisions,"quarterly_entries":picks_log,
+        "spy":index.stats(years),"quarterly_vs_spy":super::sensitivity(&months.into_values().collect::<Vec<_>>(),years)});
+    for (key, book) in STRATEGIES.iter().zip(books) {
+        result[*key] = book.stats(years);
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn each_calendar_has_an_initial_position_and_distinct_review_dates() {
+        let months = |i| {
+            (1..=12)
+                .filter(|m| rebalance(i, *m, *m == 1))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(months(0), [1, 4, 7, 10]);
+        assert_eq!(months(3), [1, 2, 5, 8, 11]);
+        assert_eq!(months(4), [1, 3, 6, 9, 12]);
+        assert_eq!(months(2).len(), 12);
+        assert_eq!(months(5), months(0));
+        assert_eq!(months(6), months(0));
+    }
+    #[test]
+    fn ties_dont_get_an_alphabetical_bonus_in_every_factor() {
+        let rows = BTreeMap::from([
+            ("AAA".into(), [1., 1., 1., 0.]),
+            ("BBB".into(), [1., 1., 1., 5.]),
+            ("CCC".into(), [2., 2., 2., -1.]),
+        ]);
+        assert_eq!(ranks(&rows, false), ["CCC", "BBB", "AAA"]);
+        assert_eq!(ranks(&rows, true), ["BBB", "AAA", "CCC"]);
+    }
+}
