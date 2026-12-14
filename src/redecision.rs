@@ -371,7 +371,10 @@ pub fn revote(store: &Store, brain: &dyn Brain, day: &str, cash_only: bool) -> R
     desk::finish(store, &mut state, report, Some(brain), started)
 }
 
-pub fn run(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
+pub fn run(store: &Store, brain: &dyn Brain, day: &str, for_account: bool) -> Result<Report> {
+    if for_account {
+        check_window(day)?;
+    }
     let started = Instant::now();
     let mut report = screened_snapshot(store, day)?;
     let mut state = store.load()?;
@@ -469,6 +472,9 @@ pub fn run(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
         "historical accounting changed"
     );
     ensure!(store.load()? == before, "ledger changed during rerun");
+    if for_account {
+        check_window(day)?;
+    }
     desk::finish(store, &mut state, report, Some(brain), started)
 }
 

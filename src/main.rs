@@ -148,7 +148,7 @@ fn main() -> Result<()> {
             let report = if revote {
                 paper_trader::redecision::revote(&store, &brain, &day, cash_only)?
             } else {
-                paper_trader::redecision::run(&store, &brain, &day)?
+                paper_trader::redecision::run(&store, &brain, &day, for_account)?
             };
             let summary = site::export(&store, &output)?;
             if for_account {
@@ -276,7 +276,7 @@ fn run(db: &str, output: &str, force: bool, minutes: f64, as_of: Option<&str>) -
         let brain = brain
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("forced research requires a model"))?;
-        paper_trader::redecision::run(&store, brain, &state.decided_session)?;
+        paper_trader::redecision::run(&store, brain, &state.decided_session, true)?;
         println!("{}", site::export(&store, output)?);
         return Ok(());
     }
