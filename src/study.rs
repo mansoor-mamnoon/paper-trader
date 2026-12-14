@@ -56,12 +56,11 @@ pub(crate) fn roster(root: &Path, fetch: bool) -> Result<(Membership, BTreeSet<S
     Ok((roster, symbols))
 }
 
-pub fn run(root: &Path, fetch: bool) -> Result<Value> {
-    let (roster, symbols) = roster(root, fetch)?;
+fn prices(root: &Path, symbols: &BTreeSet<String>, fetch: bool) -> Result<(Tape, Vec<String>)> {
     let end = "2026-08-31".parse::<NaiveDate>()?;
     let mut tape = Tape::new();
     let mut missing = vec![];
-    for s in &symbols {
+    for s in symbols {
         let path = root.join(format!("{s}.json"));
         if fetch && !path.exists() {
             let ticker = s.replace('.', "-");
@@ -83,19 +82,27 @@ pub fn run(root: &Path, fetch: bool) -> Result<Value> {
         {
             tape.insert(s.clone(), trend::series(&q, end));
         } else {
-            missing.push(s);
+            missing.push(s.clone());
         }
     }
     ensure!(
         tape.contains_key("SPY") && tape.len() > 300,
         "incomplete source cache"
     );
+    Ok((tape, missing))
+}
+
+const PANELS: [(&str, &str, &str); 3] = [
+    ("development", "2018-01-01", "2022-12-31"),
+    ("chronological check", "2023-01-01", "2026-08-31"),
+    ("continuous", "2018-01-01", "2026-08-31"),
+];
+
+pub fn run(root: &Path, fetch: bool) -> Result<Value> {
+    let (roster, symbols) = roster(root, fetch)?;
+    let (tape, missing) = prices(root, &symbols, fetch)?;
     let mut panels = Vec::new();
-    for (name, from, to) in [
-        ("development", "2018-01-01", "2022-12-31"),
-        ("chronological check", "2023-01-01", "2026-08-31"),
-        ("continuous", "2018-01-01", "2026-08-31"),
-    ] {
+    for (name, from, to) in PANELS {
         panels.push(panel(&tape, &roster, name, from.parse()?, to.parse()?)?);
     }
     Ok(json!({"roster":MEMBERS,"histories":tape.len()-1,"unavailable":missing,"panels":panels}))
@@ -194,6 +201,13 @@ impl Book {
         self.peak = self.peak.max(equity);
         self.drawdown = self.drawdown.max(1. - equity / self.peak);
         self.yearly.insert(day.year(), equity);
+    }
+    fn benchmark(&mut self, tape: &Tape, next: NaiveDate, first: bool, close: f64) -> Result<()> {
+        self.step(tape, next, first.then_some(&["SPY".to_owned()]), 0.002, 1);
+        // Cash dividends credited by step are reinvested at that close.
+        let dividends = std::mem::take(&mut self.cash);
+        *self.shares.get_mut("SPY").context("incomplete benchmark")? += dividends / close;
+        Ok(())
     }
     fn stats(&self, years: f64) -> Value {
         let value = *self.yearly.last_key_value().unwrap().1;
@@ -312,19 +326,7 @@ fn panel(
         );
         books[4].step(tape, next, rebalance.then_some(&buffered), 0.002, 12);
         books[5].step(tape, next, rebalance.then_some(&buffered), 0.005, 12);
-        books[6].step(
-            tape,
-            next,
-            (days == 0).then_some(&["SPY".to_owned()]),
-            0.002,
-            1,
-        );
-        // Cash dividends credited by step are reinvested at that close.
-        let dividends = std::mem::take(&mut books[6].cash);
-        *books[6]
-            .shares
-            .get_mut("SPY")
-            .context("incomplete benchmark")? += dividends / pair[1].close;
+        books[6].benchmark(tape, next, days == 0, pair[1].close)?;
         months.insert(
             (next.year(), next.month()),
             (books[4].yearly[&next.year()], books[6].yearly[&next.year()]),

@@ -129,6 +129,15 @@ pub fn with_buffer(
         .filter(|(_, o)| o.signal.leader())
         .collect::<Vec<_>>();
     ranked.sort_by(|a, b| b.1.signal.score.total_cmp(&a.1.signal.score));
+    select(universe, ranked, limit, held)
+}
+
+pub(crate) fn select(
+    universe: &BTreeMap<String, Observation>,
+    mut ranked: Vec<(&String, &Observation)>,
+    limit: usize,
+    held: impl Fn(&str) -> bool,
+) -> Vec<String> {
     let end = ranked.len().min(3 * limit);
     ranked[..end].sort_by_key(|(s, _)| !held(s));
     let mut picks = Vec::new();
