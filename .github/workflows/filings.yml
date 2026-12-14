@@ -1,0 +1,27 @@
+name: Archive reported financials
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: filing-research
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Collect dated US GAAP facts serially
+        env:
+          SEC_CONTACT: ${{ vars.SEC_CONTACT }}
+        run: ./target/release/paper-trader filings --cache historical
+      - uses: actions/upload-artifact@v6
+        with:
+          name: reported-facts
+          path: historical/sec/*.json
+          retention-days: 30
