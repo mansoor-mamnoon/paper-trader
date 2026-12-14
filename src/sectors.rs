@@ -49,8 +49,8 @@ pub const SECTORS: [Sector; 12] = [
         name: "Quantum, space and defense",
         query: "quantum computing OR space OR defense contractor stocks",
         tickers: &[
-            "IONQ", "RGTI", "QBTS", "QUBT", "RKLB", "ASTS", "LUNR", "LMT", "RTX", "NOC", "GD",
-            "KTOS", "AVAV", "BA", "PL", "RDW", "LHX", "HII", "LDOS",
+            "QNT", "IONQ", "RGTI", "QBTS", "QUBT", "RKLB", "ASTS", "LUNR", "LMT", "RTX", "NOC",
+            "GD", "KTOS", "AVAV", "BA", "PL", "RDW", "LHX", "HII", "LDOS",
         ],
         name_words: &["quantum", "aerospace", "defense"],
         industry_words: &["aerospace", "military", "ordnance"],
@@ -187,6 +187,12 @@ pub fn sector_of(listing: &Listing) -> &'static Sector {
                 .iter()
                 .find(|s| s.name_words.iter().any(|w| name.contains(w)))
         })
+        // Some exchange industries contain both "health" and "insurance".
+        // Keep financial insurers separate from medical providers.
+        .or_else(|| {
+            (listing.sector == "Finance" && industry.contains("insur"))
+                .then(|| by_id("finance").unwrap())
+        })
         .or_else(|| {
             SECTORS
                 .iter()
@@ -225,6 +231,20 @@ mod tests {
     #[test]
     fn stocks_land_in_the_expected_sector() {
         let cases = [
+            (
+                "PFG",
+                "Principal Financial Group Inc",
+                "Finance",
+                "Accident &Health Insurance",
+                "finance",
+            ),
+            (
+                "QNT",
+                "Quantinuum Inc",
+                "Technology",
+                "Computer Software",
+                "frontier",
+            ),
             (
                 "NVDA",
                 "NVIDIA Corporation Common Stock",

@@ -16,7 +16,56 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::{collections::BTreeMap, time::Instant};
 
-fn snapshot(store: &Store, day: &str) -> Result<Report> {
+/// Rebuild affected sector samples only from dated listings in the archive.
+/// Never reuse a breadth figure that still assigns a moved company to its old group.
+fn refresh_sectors(report: &mut Report) {
+    let mut changed = std::collections::BTreeSet::new();
+    for card in &mut report.cards {
+        let sector = report
+            .buzz
+            .iter()
+            .find(|b| b.listing.symbol == card.symbol)
+            .map(|b| sectors::sector_of(&b.listing))
+            .or_else(|| {
+                SECTORS
+                    .iter()
+                    .find(|s| s.tickers.contains(&card.symbol.as_str()))
+            });
+        if let Some(s) = sector
+            && s.id != card.sector
+        {
+            changed.insert(std::mem::replace(&mut card.sector, s.id.into()));
+            changed.insert(s.id.into());
+        }
+    }
+    for id in changed {
+        let sample = report
+            .buzz
+            .iter()
+            .filter(|b| {
+                b.session_at
+                    .is_some_and(|at| market::day_of(at) == report.day)
+                    && sectors::sector_of(&b.listing).id == id
+            })
+            .map(|b| &b.listing)
+            .collect::<Vec<_>>();
+        let text = if sample.is_empty() {
+            "No dated sample after reclassification".to_owned()
+        } else {
+            format!(
+                "{} archived screen sample only. {}",
+                report.day,
+                desk::tape(&sample)
+            )
+        };
+        for c in report.cards.iter_mut().filter(|c| c.sector == id) {
+            c.sector_tape.clone_from(&text);
+        }
+        report.tapes.insert(id, text);
+    }
+}
+
+fn saved(store: &Store, day: &str) -> Result<Report> {
     let (last, body) = store.reports(1)?.pop().context("missing saved decision")?;
     let mut report: Report = serde_json::from_str(&body)?;
     ensure!(
@@ -36,6 +85,12 @@ fn snapshot(store: &Store, day: &str) -> Result<Report> {
             && state.pending.values().all(|o| o.at == report.at),
         "ledger advanced beyond this decision"
     );
+    refresh_sectors(&mut report);
+    Ok(report)
+}
+
+fn snapshot(store: &Store, day: &str) -> Result<Report> {
+    let mut report = saved(store, day)?;
     let since = store::days_before(day, HEADLINE_DAYS);
     // Recover other sectors from that session's actual screened equities only.
     for b in &report.buzz {
@@ -144,9 +199,15 @@ pub fn run(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
     report.newsbook.sort_by_key(|n| std::cmp::Reverse(n.heat));
     let mut held = BTreeMap::<String, Vec<String>>::new();
     for p in state.positions.values() {
-        held.entry(p.sector.clone())
-            .or_default()
-            .push(p.symbol.clone());
+        held.entry(
+            report
+                .cards
+                .iter()
+                .find(|c| c.symbol == p.symbol)
+                .map_or_else(|| p.sector.clone(), |c| c.sector.clone()),
+        )
+        .or_default()
+        .push(p.symbol.clone());
     }
     report.focus = agents::strategist(
         brain,

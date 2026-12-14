@@ -165,6 +165,18 @@ pub fn execute(store: &Store, state: &mut State, prices: &Prices, at: f64) -> Re
     }
     state.funding.advance(day);
     let orders = std::mem::take(&mut state.pending);
+    // Apply updated risk classifications at execution, keeping the historical
+    // position snapshot intact when a decision is replayed.
+    for (s, p) in &mut state.positions {
+        if let Some(o) = orders.get(s) {
+            p.sector.clone_from(&o.sector);
+        } else if let Some(sector) = crate::sectors::SECTORS
+            .iter()
+            .find(|v| v.tickers.contains(&s.as_str()))
+        {
+            p.sector = sector.id.into();
+        }
+    }
     for buy in [false, true] {
         let marks = mark(state, prices, buy);
         let equity = state.equity();
