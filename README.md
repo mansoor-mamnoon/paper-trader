@@ -24,7 +24,9 @@ Light bars show held weights. Dark bars show the reviewed plan for the next regu
 
 **No reliable edge has been demonstrated.** In a [monthly screen test](docs/RESEARCH.md) from January 2018 through August 2026, keeping strong incumbents earned 13.42% annualized after simulated costs. SPY with reinvested dividends earned 14.65%. The screen lost 46.51% from peak to trough versus 33.70% for SPY. It led in only 41 of 93 overlapping one-year windows.
 
-The screen did better in the later period. Both periods are published, including a higher-cost simulation. The historical data omit 117 of 695 symbols, and the retention rule was added after seeing initial results. The agent portfolio must earn its own record prospectively. A positive model forecast is an uncalibrated opinion.
+The screen did better in the later period. Both periods are published, including a higher-cost simulation. The historical data omit 117 of 695 symbols, and the retention rule was added after seeing initial results. The agent portfolio must earn its own record prospectively. A positive model forecast is an uncalibrated opinion. Eight roles can share one model and the same errors.
+
+The [ledger before the screen](https://github.com/mansoor-mamnoon/paper-trader/tree/a86ce27abd03683dc8bf59fd045e1027caac3a80) recorded $9,198.60 in traded value from a $1,000 start. Only 3 of 28 closed trades made money. Closed trades exclude open holdings and span earlier policies. Starting with the new screen, Rust separately compares the proposed changes against keeping the previous weights for five sessions. It counts both sides of trading costs. The manager and reviewer see only previously matured results.
 
 ## How the desk works
 
@@ -61,7 +63,7 @@ The simulator estimates sales at **6:35 a.m. Pacific** and buys at **6:45 a.m. P
 
 Sales can fund buys. The simulator tracks unsettled proceeds and restricts resale of quantities bought with them until the next settlement day. It adjusts splits and dividends from provider events and checks SEC exchange-removal notices for verified cash mergers. Provider dates can differ from actual broker credits. It does not model broker-specific eligibility changes, taxes, industry fees, order-book depth, queue priority or guaranteed fills. No live brokerage account is connected.
 
-Reference materials include [Schwab fractional share terms](https://www.schwab.com/legal/schwab-brokerage-account-agreement), [cash account guidance](https://www.schwab.com/learn/story/avoid-these-violations-when-trading-cash), [pricing](https://www.schwab.com/pricing) and [US exchange holidays](https://www.nyse.com/trade/hours-calendars).
+Reference materials include [Schwab fractional share availability](https://www.schwab.com/fractional-shares), [cash account guidance](https://www.schwab.com/learn/story/avoid-these-violations-when-trading-cash), [pricing](https://www.schwab.com/pricing) and [US exchange holidays](https://www.nyse.com/trade/hours-calendars).
 
 Overnight observations are research only. The separate morning job checks market status before collecting positive-volume bars for the watchlist. The evening desk uses matching dated observations when available.
 

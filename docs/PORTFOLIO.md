@@ -31,6 +31,12 @@ The first screened decision is a retrospective rerun. Older reports lacked full 
 
 The original curve preserves the legacy net liquidation marks and price-only SPY history. The forward comparison starts at the preceding gross close before the first screened fills. It compares realized paper costs and marked holdings against SPY closing prices plus cash dividends. A stale holding or ambiguous benchmark history pauses comparison. The separate five-session diagnostics start at the same 6:45 a.m. Pacific reference bar for each stock and SPY, before costs. Only the final ballot counts for unscored names. Overlapping forecasts share market events.
 
+### Did trading improve the result?
+
+At the next settlement the desk freezes each proposed change in weight from the saved ballot. For each changed stock, multiply its weight change by its five-session return, then deduct 0.20% of the absolute weight change. Sum the contributions. Unchanged positions cancel and unused cash earns zero. A switch of 10% from one stock into another costs 0.04% of portfolio value. A missing quote for either side leaves the entire decision unscored. The comparison uses the same 6:45 a.m. Pacific reference time for every stock and ignores the ten-minute execution gap, rounding, partial fills and later decisions. Use the actual ledger to judge portfolio performance.
+
+Both portfolio roles receive each forecast band's prediction count, distinct decision days, predicted and realized beat rates, average excess return and Brier score. They also receive the average net advantage of rebalancing over holding. Only windows ending before the decision date contribute. These overlapping observations provide feedback and cannot establish independent samples.
+
 ### From proposals to orders
 
 The manager assigns absolute target weights in basis points. One hundred basis points equal 1% of equity. Quality, lagged strength and company events are distinct ways to qualify for an increase. An increase requires eligible evidence and an estimated five-session return above SPY greater than the modeled round-trip cost. A named switch also has to clear that cost relative to its outgoing holding. These estimates come from the model and can be wrong.

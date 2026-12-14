@@ -347,9 +347,16 @@ function portfolio(d) {
   }
   if (o?.recorded) {
     const relative = v => v == null ? "—" : pct(v*100);
+    const changes = o.changes;
+    const prior = research?.prior_results;
+    const bands = prior?.five_session_forecasts || [];
     $("outcomes").innerHTML = `<div class="head"><h2>Five-session scorecard</h2><span class="label">${o.scored} / ${o.recorded} scored</span></div>
       <div class="line">Target stocks <b>${relative(o.selected)}</b> · Skipped stocks <b>${relative(o.skipped)}</b> · Top buzz <b>${relative(o.buzz)}</b> · Brier score <b>${o.brier?.toFixed(3) ?? "—"}</b></div>
-      <p class="small muted">Mean stock return above SPY from the next 6:45 a.m. Pacific bar through the fifth close, including intervening distributions and before costs. Missing prices or unclear splits leave forecasts unscored. Lower Brier scores are better. Always predicting 50% scores 0.250.</p>`;
+      <p class="small muted">Mean stock return above SPY from the next 6:45 a.m. Pacific bar through the fifth close, including intervening distributions and before costs. Missing prices or unclear splits leave forecasts unscored. Lower Brier scores are better. Always predicting 50% scores 0.250.</p>
+      ${changes?.recorded ? `<div class="line"><b>Changes vs holding</b> · ${changes.scored} / ${changes.recorded} complete · Mean after costs <b>${relative(changes.mean_net)}</b> · Ahead on ${changes.win_rate == null ? "—" : (100*changes.win_rate).toFixed(1) + "%"} of days</div>
+      <p class="small muted">Compares proposed weights with keeping the prior allocation for five sessions. Costs apply to both buys and sells. A missing leg leaves the whole decision unscored. Windows overlap and simulated fills can differ.</p>` : ""}
+      ${bands.length ? `<details><summary>Forecast accuracy available to the agents before ${esc(prior.ended_before)}</summary>
+        <div class="scroll">${table(["Estimate","Calls","Decision days","Predicted","Beat SPY","Brier"],bands.map(b => [esc(b.probability_band),b.forecasts,b.decision_days,b.predicted_pct+"%",b.beat_spy_pct+"%",b.brier.toFixed(3)]))}</div></details>` : ""}`;
   }
 }
 
