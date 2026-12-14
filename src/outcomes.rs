@@ -40,18 +40,94 @@ pub fn record(db: &Store, report: &Report) -> Result<()> {
     Ok(())
 }
 
+/// Freeze the previous ballot only after the next session has arrived. This
+/// includes the initial screened decision without re-running its model calls.
+pub fn freeze_previous(db: &Store, today: &str) -> Result<()> {
+    let Some((day, body)) = db.reports(1)?.pop() else {
+        return Ok(());
+    };
+    if day.as_str() >= today {
+        return Ok(());
+    }
+    let r: Report = serde_json::from_str(&body)?;
+    if r.research.screen.day != day {
+        return Ok(());
+    }
+    let Some(plan) = r.research.plan else {
+        return Ok(());
+    };
+    let (start, end) = window(day.parse()?);
+    for t in &plan.targets {
+        let delta = i64::from(t.target_bps) - i64::from(t.current_bps);
+        if delta == 0 {
+            continue;
+        }
+        db.db.execute("INSERT OR IGNORE INTO trade_trials(day,symbol,start,end,delta,cost) VALUES(?,?,?,?,?,?)",
+            params![day,t.choice.symbol,start.to_string(),end.to_string(),delta,crate::execution::SLIPPAGE])?;
+    }
+    Ok(())
+}
+
+// Unchanged weights cancel. Use one common starting bar and no interest on
+// idle cash. A missing leg leaves the entire decision unscored.
+fn score_changes(
+    db: &Store,
+    day: &str,
+    quotes: &BTreeMap<String, Quote>,
+    entries: &Entries,
+) -> Result<()> {
+    let mut stmt = db.db.prepare(
+        "SELECT rowid,symbol,start,end FROM trade_trials WHERE end<=? AND result IS NULL",
+    )?;
+    let rows = stmt
+        .query_map([day], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, s, start, end) in rows {
+        let (a, b) = (start.parse()?, end.parse()?);
+        if let Some(&price) = entries.get(&(s.clone(), a))
+            && let Some(ret) = quotes.get(&s).and_then(|q| change(q, a, b, price))
+        {
+            db.db.execute(
+                "UPDATE trade_trials SET result=? WHERE rowid=?",
+                params![ret, id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn changes(db: &Store) -> Result<Value> {
+    Ok(db.db.query_row("WITH days AS (
+      SELECT day, SUM(ABS(delta))/10000.0 AS turnover,
+        CASE WHEN COUNT(result)=COUNT(*) THEN SUM(delta*result-ABS(delta)*cost)/10000.0 END AS net
+        FROM trade_trials GROUP BY day)
+      SELECT COUNT(*),COUNT(net),AVG(net),AVG(net>0),AVG(turnover) FROM days",[],|r|{
+        Ok(json!({"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
+            "mean_net":r.get::<_,Option<f64>>(2)?,"win_rate":r.get::<_,Option<f64>>(3)?,"mean_turnover":r.get::<_,Option<f64>>(4)?}))
+    })?)
+}
+
 pub fn due(db: &Store, day: &str) -> Result<BTreeSet<String>> {
-    let mut stmt=db.db.prepare("SELECT DISTINCT symbol FROM predictions WHERE end<=? AND excess IS NULL AND end>=date(?,'-30 days')")?;
+    let mut stmt=db.db.prepare("SELECT symbol FROM predictions WHERE end BETWEEN date(?1,'-30 days') AND ?1 AND excess IS NULL
+    UNION SELECT symbol FROM trade_trials WHERE end BETWEEN date(?1,'-30 days') AND ?1 AND result IS NULL")?;
     Ok(stmt
-        .query_map([day, day], |r| r.get(0))?
+        .query_map([day], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?)
 }
 
 pub type Entries = BTreeMap<(String, NaiveDate), f64>;
 pub fn entries(db: &Store, day: &str) -> Result<Entries> {
-    let mut stmt=db.db.prepare("SELECT DISTINCT symbol,start FROM predictions WHERE end<=? AND excess IS NULL AND end>=date(?,'-30 days')")?;
+    let mut stmt=db.db.prepare("SELECT symbol,start FROM predictions WHERE end BETWEEN date(?1,'-30 days') AND ?1 AND excess IS NULL
+    UNION SELECT symbol,start FROM trade_trials WHERE end BETWEEN date(?1,'-30 days') AND ?1 AND result IS NULL")?;
     let mut needed = BTreeSet::new();
-    for pair in stmt.query_map([day, day], |r| {
+    for pair in stmt.query_map([day], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
     })? {
         let (s, d) = pair?;
@@ -95,6 +171,7 @@ pub fn score(
     quotes: &BTreeMap<String, Quote>,
     entries: &Entries,
 ) -> Result<()> {
+    score_changes(db, day, quotes, entries)?;
     let Some(spy) = quotes.get("SPY") else {
         return Ok(());
     };
@@ -127,9 +204,10 @@ pub fn score(
     Ok(())
 }
 pub fn summary(db: &Store) -> Result<Value> {
+    let trials = changes(db)?;
     Ok(db.db.query_row("SELECT COUNT(*),COUNT(excess),AVG(CASE WHEN target>0 THEN excess END),AVG(CASE WHEN target=0 THEN excess END),
       AVG(CASE WHEN control THEN excess END), AVG((probability-(excess>0))*(probability-(excess>0))) FROM predictions",[],|r|{
-        Ok(json!({"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
+        Ok(json!({"changes":trials,"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
             "selected":r.get::<_,Option<f64>>(2)?,"skipped":r.get::<_,Option<f64>>(3)?,
             "buzz":r.get::<_,Option<f64>>(4)?,"brier":r.get::<_,Option<f64>>(5)?}))
     })?)
@@ -138,6 +216,41 @@ pub fn summary(db: &Store) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::{execution::timestamp, market::Bar};
+    #[test]
+    fn a_rotation_counts_both_sides_and_never_drops_the_loser() {
+        let db = Store::open(":memory:").unwrap();
+        let (start, end) = window("2026-12-11".parse().unwrap());
+        db.db
+            .execute_batch(
+                "INSERT INTO trade_trials VALUES
+            ('2026-12-11','BUY','2026-12-14','2026-12-18',1000,0.002,NULL),
+            ('2026-12-11','SELL','2026-12-14','2026-12-18',-1000,0.002,NULL)",
+            )
+            .unwrap();
+        let bar = |close| Quote {
+            bars: vec![Bar {
+                at: timestamp(end, 30) as f64,
+                close,
+                volume: 1.,
+                ..Bar::default()
+            }],
+            ..Quote::default()
+        };
+        let mut entries = Entries::from([(("BUY".into(), start), 100.)]);
+        let quotes = BTreeMap::from([("BUY".into(), bar(105.)), ("SELL".into(), bar(110.))]);
+        score(&db, "2026-12-18", &quotes, &entries).unwrap();
+        assert_eq!(changes(&db).unwrap()["scored"], 0);
+        assert_eq!(
+            due(&db, "2026-12-18").unwrap(),
+            BTreeSet::from(["SELL".into()])
+        );
+        entries.insert(("SELL".into(), start), 100.);
+        score(&db, "2026-12-18", &quotes, &entries).unwrap();
+        let measured = summary(&db).unwrap();
+        assert_eq!(measured["changes"]["scored"], 1);
+        assert!((measured["changes"]["mean_net"].as_f64().unwrap() + 0.0054).abs() < 1e-9);
+    }
+
     #[test]
     fn replacing_the_book_removes_only_unscored_rows_for_that_day() {
         let db = Store::open(":memory:").unwrap();

@@ -732,6 +732,7 @@ pub fn run_with_snapshot(
     let measure = feed.wall_clock().is_some() && feed.whole_book();
     if measure {
         crate::forward::anchor(store, &state)?;
+        crate::outcomes::freeze_previous(store, &day)?;
     }
     crate::outcomes::score(store, &day, &quotes, &score_prices)?;
     take_over(store, &mut state, at)?;
