@@ -11,3 +11,9 @@ Rank the remaining stocks on annual net margin, annual operating cash flow divid
 Compare with SPY with reinvested distributions, the original buffered price screen on the same quarterly schedule, and a quarterly price ranking restricted to the same profitable, growing companies. Run two timing checks with the same initial entry but subsequent reviews shifted by one and two months. Record the monthly version of the same four-rank rule. Report the original quarterly result regardless of other variants. Keep all controls visible.
 
 The SEC ticker directory is current. Excluding ambiguous issuers and missing histories introduces selection bias, particularly for acquisitions, delistings and renamed companies. Some businesses report incompatible tags. Financial companies and asset-light companies can have very different margins. The study has no historical sector assignments, ignores taxes and uses opening prices. It is a selection experiment, independent of funded agent votes. No historical winner automatically changes the pending account.
+
+### Short extension and concentration check
+
+The original price cache also includes September 1 through December 11, 2026. As a separate check, carry the continuous portfolios past the August 31 close with the final August membership frozen for new selections. Compare cumulative returns through December 11 without annualizing this short interval. The period includes dates already examined in the live account. It is neither blind nor a true forward record.
+
+Measure dependence on individual winners by excluding each stock that the continuous quarterly rule selected, one at a time, and replaying every allocation without that stock through August 31. Report the range of realized annualized growth rates across those exclusions. Do not use this test to screen out particular stocks. It measures fragility, including changes to subsequent decisions.
