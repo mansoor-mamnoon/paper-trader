@@ -31,7 +31,7 @@ function stats(d) {
   const positions = d.positions.reduce((s, p) => s + (p.market_value || 0), 0);
   const cells = [
     ["Equity", usd(a.equity), `<span class="${tone(a.return_pct)}">${pct(a.return_pct)}</span> since ${usd(a.start)}`],
-    ["SPY yardstick", usd(a.benchmark), `${pct(a.benchmark_return_pct)} over the same days`],
+    ["SPY price", usd(a.benchmark), `${pct(a.benchmark_return_pct)} over the same days`],
     ["Invested", usd(positions), `cash ${usd(a.cash)}`],
     ["Realized", usd(a.realized_pnl), `fees ${usd(a.fees)}, max drawdown ${(a.max_drawdown * 100).toFixed(1)}%`],
   ];
@@ -81,7 +81,7 @@ function pending(d) {
     .map(([s, o]) => {
       const share = o.target_bps != null ? ` · target ${(o.target_bps/100).toFixed(2)}%` : o.side === "BUY" && total ? ` · ${Math.round(((o.weight || 1) / total) * 100)}% of the cash` : "";
       return `<li><div class="line"><span class="badge ${o.side.toLowerCase()}">${o.side}</span><b>${esc(s)}</b><span class="small muted">${esc(sectorOf(s, o.sector))}${share}${o.target_bps != null ? " · portfolio review" : o.side === "SELL" && o.exit_checked ? " · fact-checked" : ""}</span></div><div class="small">${esc(o.reason)}</div></li>`;
-    }).join("") + '</ul><p class="small muted" style="margin-top:8px">Target orders use 9:35 a.m. ET sale prices and 9:45 a.m. ET purchase prices. Missing data can prevent a fill.</p>';
+    }).join("") + '</ul><p class="small muted" style="margin-top:8px">Target orders use 6:35 a.m. Pacific sale prices and 6:45 a.m. Pacific purchase prices. The simulator records fills after the close. Missing data can prevent a fill.</p>';
 }
 
 function today(d) {
@@ -160,6 +160,14 @@ async function overnightResearch() {
 
 function desk(d) {
   const r = d.latest;
+  const screen = r?.research?.screen;
+  $("screen").hidden = !screen?.day;
+  if (screen?.day) {
+    const note = r.sources?.find(s => s.name === "Historical stock screen");
+    $("screen").innerHTML = `<div class="head"><h2>Lagged strength</h2><span class="label">${screen.evaluated} aligned histories</span></div>
+      <p class="mono small">${esc(screen.leaders.join(" · ") || "No qualifying stocks")}</p>
+      <p class="small muted">Research shortlist only. Returns compare each stock with SPY and exclude the most recent 21 sessions. ${esc(note?.detail)}</p>`;
+  }
   const decided = {};
   for (const e of r?.decisions || []) decided[e.symbol] = e.kind;
   const cards = r?.cards || [];
@@ -168,10 +176,14 @@ function desk(d) {
     const verdict = decided[c.symbol];
     const forecast = r.research?.forecasts?.[c.symbol];
     const annual = r.research?.financials?.[c.symbol];
+    const signal = screen?.signals?.[c.symbol], quarter = annual?.newer_quarter;
+    const peers = screen?.correlated?.[c.symbol] || [];
     return `<div class="card" style="margin-top:18px">
       <div class="head"><div class="line"><b class="mono" style="font-size:1.1rem">${esc(c.symbol)}</b><span>${esc(c.name)}</span>${c.holding ? '<span class="badge keep">held</span>' : '<span class="badge">candidate</span>'}${verdict ? `<span class="badge ${verdict.toLowerCase()}">${verdict.replace("_", " ")}</span>` : ""}</div><span class="label">${esc(sectorName(c.sector))}</span></div>
       <p class="small mono">${esc(factsLine(c.facts))}</p>
-      ${forecast ? `<div class="forecast"><span class="label">Five sessions · model estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)} <i>Invalidated by ${esc(forecast.invalidation)}</i></p><p class="muted">${annual ? `<a href="https://www.sec.gov/edgar/browse/?CIK=${annual.cik}" rel="noopener">SEC financials</a> · Year ended ${esc(annual.period)} · Sales ${usd(annual.revenue_usd)} · Net income ${usd(annual.net_income_usd)} · Operating cash ${usd(annual.operating_cash_usd)}` : "No qualifying annual statement available."}</p></div>` : ""}
+      ${signal ? `<p class="small">Lagged excess over SPY · 12 months ${pct(100*signal.excess_12_1)} · 6 months ${pct(100*signal.excess_6_1)} · Annualized volatility ${(100*signal.volatility).toFixed(1)}% · vs 200-day average ${pct(100*signal.above_200)}${peers.length ? " · Correlation above 0.75 with " + esc(peers.join(", ")) : ""}</p>` : ""}
+      ${quarter ? `<p class="small">Quarter ended ${esc(quarter.period)} · Filed ${esc(quarter.filed)} · Sales ${usd(quarter.revenue_usd)} · Year-over-year change ${pct(quarter.revenue_growth_yoy_pct)} · Net income ${usd(quarter.net_income_usd)}</p>` : ""}
+      ${forecast ? `<div class="forecast"><span class="label">Five sessions · uncalibrated estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)} <i>Invalidated by ${esc(forecast.invalidation)}</i></p><p class="muted">${annual ? `<a href="https://www.sec.gov/edgar/browse/?CIK=${annual.cik}" rel="noopener">SEC financials</a> · Year ended ${esc(annual.period)} · Sales ${usd(annual.revenue_usd)} · Net income ${usd(annual.net_income_usd)} · Operating cash ${usd(annual.operating_cash_usd)}` : "No qualifying annual statement available."}</p></div>` : ""}
       ${c.sector_tape || r.tapes?.[c.sector] ? `<details><summary>Recorded sector sample</summary><p class="small muted">${esc(c.sector_tape || r.tapes[c.sector])}</p></details>` : ""}
       ${heads ? `<ul class="heads">${heads}</ul>` : '<p class="small muted">No headlines found.</p>'}
       ${c.holding?.entry_evidence ? `<p class="small"><b>Entry evidence (historical context):</b> ${esc(c.holding.entry_evidence.title)}</p>` : ""}
@@ -221,6 +233,8 @@ function how(d) {
     `Aim for ${r.min_positions ?? 10}–${r.max_positions} individual US stocks. SPY is only a benchmark.`,
     `Companies must be worth at least $${(r.min_market_cap / 1e9).toFixed(0)} billion, trade at $${r.min_price} or more and record $${(r.min_dollar_volume / 1e6).toFixed(0)} million in daily turnover.`,
     `Target limits are ${r.max_weight * 100}% per company and ${(r.max_sector ?? 0.30)*100}% per sector. Weights can drift after execution.`,
+    "New buys require 253 aligned sessions. A gain of 5% or a decline of 8% prevents increases that day. High volatility and correlation can lower the permitted weight.",
+    "The trend ranking compares six- and twelve-month returns with SPY, ending 21 trading days ago. It favors persistent strength above the 200-day average and gives qualifying holdings priority.",
     "Quality, momentum and events are separate ways to qualify. Retained holdings can stay without qualifying for an increase.",
     `An increase needs a forecast above SPY by more than ${Math.round(r.slippage * 20000)} basis points, the modeled round-trip cost. Forecasts can be wrong.`,
     "The manager sets maximum weights. The reviewer sees the sized orders and can veto changes. Exposure limits can still require a sale.",
@@ -230,7 +244,7 @@ function how(d) {
     "Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.",
   ].map((t) => `<li>${esc(t)}</li>`).join("");
   const sources = d.latest?.sources || [];
-  const fixed = ["Nasdaq stock screener: every US-listed stock in one request", "Nasdaq Trader symbol directory: the list of funds to exclude", "SEC Company Facts for annual filings", "Yahoo Finance for daily bars, regular-session execution windows and issuer news", "Google News and Bing News: sector news searches"];
+  const fixed = ["Nasdaq stock screener: every US-listed stock in one request", "Nasdaq Trader symbol directory: the list of funds to exclude", "SEC Company Facts for annual filings and newer reported quarters", "Yahoo Finance for daily bars, regular-session execution windows and issuer news", "Google News and Bing News: sector news searches"];
   $("sources").innerHTML = fixed.map((t) => `<li>${esc(t)}</li>`).join("") + sources.map((s) => `<li>${esc(s.name)}: <span class="${s.ok ? "pos" : "neg"}">${s.ok ? "answered" : "failed"}</span> <span class="muted">${esc(s.detail)}</span></li>`).join("");
 }
 
@@ -312,6 +326,13 @@ function ops(d) {
 
 function portfolio(d) {
   const research = d.latest?.research, p = research?.plan, o = d.outcomes;
+  const f = d.forward;
+  $("forward").hidden = !f;
+  if (f) {
+    $("forward").innerHTML = `<div class="head"><h2>Since the new screen</h2><span class="label">${esc(f.start)} through ${esc(f.through)}</span></div>
+      <div class="line">Paper account <b>${pct(100*f.return)}</b> · SPY with dividends <b>${pct(100*f.spy_return)}</b> · Difference <b class="${tone(f.excess)}">${(100*f.excess).toFixed(2)} pp</b></div>
+      <p class="small muted">Measured from ${usd(f.basis)} at closing prices. Includes simulated trading costs and holds SPY distributions in cash. The earlier ledger used estimated sale proceeds to value stocks.</p>`;
+  }
   $("allocation").hidden = !p;
   $("outcomes").hidden = !o?.recorded;
   if (p) {
@@ -321,14 +342,21 @@ function portfolio(d) {
     for (const t of p.targets) if (t.target_bps) mix[t.choice.sleeve] = (mix[t.choice.sleeve] || 0) + t.target_bps;
     $("mix").innerHTML = Object.entries(mix).map(([k,v]) => `<span>${esc(k)} <b>${(v/100).toFixed(2)}%</b></span>`).join("");
     const vetoes = Object.entries(p.blocks || {}).map(([symbol,reason]) => symbol + " · " + reason);
-    $("review").textContent = ["Independent review · " + p.review, ...vetoes].join(" ");
+    $("review").textContent = ["Reviewer · " + p.review, ...vetoes].join(" ");
     $("constraints").textContent = [...p.constraints, "Settled cash " + usd(d.funding?.settled)].join(" ");
   }
   if (o?.recorded) {
     const relative = v => v == null ? "—" : pct(v*100);
+    const changes = o.changes;
+    const prior = research?.prior_results;
+    const bands = prior?.five_session_forecasts || [];
     $("outcomes").innerHTML = `<div class="head"><h2>Five-session scorecard</h2><span class="label">${o.scored} / ${o.recorded} scored</span></div>
       <div class="line">Target stocks <b>${relative(o.selected)}</b> · Skipped stocks <b>${relative(o.skipped)}</b> · Top buzz <b>${relative(o.buzz)}</b> · Brier score <b>${o.brier?.toFixed(3) ?? "—"}</b></div>
-      <p class="small muted">Mean stock return above SPY from the next open through the fifth close, before costs. Results need both prices. A lower Brier score means better probability forecasts.</p>`;
+      <p class="small muted">Mean stock return above SPY from the next 6:45 a.m. Pacific bar through the fifth close, including intervening distributions and before costs. Missing prices or unclear splits leave forecasts unscored. Lower Brier scores are better. Always predicting 50% scores 0.250.</p>
+      ${changes?.recorded ? `<div class="line"><b>Changes vs holding</b> · ${changes.scored} / ${changes.recorded} complete · Mean after costs <b>${relative(changes.mean_net)}</b> · Ahead on ${changes.win_rate == null ? "—" : (100*changes.win_rate).toFixed(1) + "%"} of days</div>
+      <p class="small muted">Compares proposed weights with keeping the prior allocation for five sessions. Costs apply to both buys and sells. A missing leg leaves the whole decision unscored. Windows overlap and simulated fills can differ.</p>` : ""}
+      ${bands.length ? `<details><summary>Forecast accuracy available to the agents before ${esc(prior.ended_before)}</summary>
+        <div class="scroll">${table(["Estimate","Calls","Decision days","Predicted","Beat SPY","Brier"],bands.map(b => [esc(b.probability_band),b.forecasts,b.decision_days,b.predicted_pct+"%",b.beat_spy_pct+"%",b.brier.toFixed(3)]))}</div></details>` : ""}`;
   }
 }
 
