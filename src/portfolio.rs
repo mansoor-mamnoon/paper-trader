@@ -41,6 +41,43 @@ pub struct Plan {
     pub blocks: BTreeMap<String, String>,
 }
 
+/// At fixed marks, how much trading is discretionary? Apply the name cap
+/// first so a holding above both limits is not counted twice.
+#[derive(Debug, Serialize)]
+pub struct Turnover {
+    pub purchases_bps: u32,
+    pub sales_bps: u32,
+    pub minimum_sales_for_caps_bps: u32,
+    pub additional_sales_bps: u32,
+    pub estimated_cost_bps: f64,
+}
+
+impl Plan {
+    pub fn turnover(&self) -> Turnover {
+        let mut allowed = BTreeMap::<&str, u32>::new();
+        let (mut purchases, mut sales, mut held) = (0, 0, 0);
+        for t in &self.targets {
+            held += t.current_bps;
+            *allowed.entry(&t.sector).or_default() += t.current_bps.min(NAME);
+            purchases += t.target_bps.saturating_sub(t.current_bps);
+            sales += t.current_bps.saturating_sub(t.target_bps);
+        }
+        let retained = allowed
+            .values()
+            .map(|&v| v.min(SECTOR))
+            .sum::<u32>()
+            .min(TOTAL);
+        let required = held - retained;
+        Turnover {
+            purchases_bps: purchases,
+            sales_bps: sales,
+            minimum_sales_for_caps_bps: required,
+            additional_sales_bps: sales.saturating_sub(required),
+            estimated_cost_bps: f64::from(purchases + sales) * crate::execution::SLIPPAGE,
+        }
+    }
+}
+
 pub fn current(state: &State, symbol: &str) -> u32 {
     let equity = state.equity();
     if equity <= 0. {
@@ -219,6 +256,25 @@ mod tests {
             &sectors.keys().cloned().collect(),
         )
     }
+    #[test]
+    fn overlapping_caps_do_not_exaggerate_unavoidable_trades() {
+        let mut p = plan(5, 1);
+        for (t, (held, target)) in
+            p.targets
+                .iter_mut()
+                .zip([(2600, 1000), (1800, 1000), (800, 0), (0, 1000), (1200, 0)])
+        {
+            t.current_bps = held;
+            t.target_bps = target;
+        }
+        let estimate = p.turnover();
+        assert_eq!(estimate.minimum_sales_for_caps_bps, 3400);
+        assert_eq!(estimate.additional_sales_bps, 1000);
+        assert_eq!(estimate.sales_bps, 4400);
+        assert_eq!(estimate.purchases_bps, 1000);
+        assert!((estimate.estimated_cost_bps - 10.8).abs() < 1e-8);
+    }
+
     #[test]
     fn sparse_sleeves_do_not_inflate_targets_or_fund_buys_with_implicit_sales() {
         let mut state = State {

@@ -365,7 +365,11 @@ fn review_changes(
     plan: &Plan,
     blocks: &mut BTreeMap<String, String>,
 ) -> Result<String> {
-    let book = review_book(plan)?;
+    let book = format!(
+        "{}\nTarget trading at fixed marks {}. Estimated cost is in basis points of total account equity. Check if the additional sales and their replacements justify both sides of trading costs. Avoid rotating on small forecast differences alone.",
+        review_book(plan)?,
+        serde_json::to_string(&plan.turnover())?
+    );
     let mut notes = Vec::new();
     let mut reviewed = 0;
     for (buy, subject, policy) in [
@@ -561,7 +565,8 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         }
         if retry {
             feedback = format!(
-                "\nRevise the full ballot once. You requested {requested} bp. Here is the checked result. Fill remaining cash with supported names within caps where possible. Preserve vetoes and name every incumbent. {}",
+                "\nRevise the full ballot once. You requested {requested} bp. Here is the checked result. Fill remaining cash with supported names within caps where possible. Preserve vetoes and name every incumbent. Compare additional sales with retaining the existing shares. Avoid needless round trips. Estimated turnover and costs in account basis points {}. {}",
+                serde_json::to_string(&plan.turnover())?,
                 serde_json::to_string(&plan)?
             );
         }
@@ -1161,6 +1166,10 @@ mod tests {
                 Agent::Reviewer => {
                     assert!(user.contains("OLD") && user.contains("NEW"));
                     assert!(!user.contains("better momentum"));
+                    assert!(
+                        user.contains("minimum_sales_for_caps_bps")
+                            && user.contains("estimated_cost_bps")
+                    );
                     match symbol {
                         "reductions" => json!({"OLD":{"approve":true,"reason":"Exit justified"}}),
                         "purchases" => {
