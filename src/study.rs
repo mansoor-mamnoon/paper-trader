@@ -212,7 +212,7 @@ fn panel(
     to: NaiveDate,
 ) -> Result<Value> {
     let spy = &tape["SPY"];
-    let mut books = [Book::start(), Book::start(), Book::start(), Book::start()];
+    let mut books: [Book; 6] = std::array::from_fn(|_| Book::start());
     let (mut decisions, mut available, mut universe, mut funded) = (0, 0, 0, 0);
     let mut days = 0;
     for pair in spy
@@ -222,6 +222,7 @@ fn panel(
         let (d, next) = (pair[0].day, pair[1].day);
         let rebalance = d.month() != next.month();
         let mut picks = vec![];
+        let mut buffered = vec![];
         let mut jump = vec![];
         if rebalance {
             let names = roster
@@ -241,6 +242,7 @@ fn panel(
             available += observations.len();
             decisions += 1;
             picks = trend::leaders(&observations, 12);
+            buffered = trend::with_buffer(&observations, 12, |s| books[4].shares.contains_key(s));
             funded += picks.len();
             jump = observations.keys().cloned().collect();
             jump.sort_by(|a, b| {
@@ -261,6 +263,8 @@ fn panel(
             0.002,
             1,
         );
+        books[4].step(tape, next, rebalance.then_some(&buffered), 0.002, 12);
+        books[5].step(tape, next, rebalance.then_some(&buffered), 0.005, 12);
         days += 1;
     }
     ensure!(days > 0 && decisions > 0, "missing period");
@@ -268,7 +272,7 @@ fn panel(
     Ok(
         json!({"panel":name,"from":from,"to":to,"sessions":days,"decisions":decisions,
         "coverage":available as f64/universe as f64,"mean_names":funded as f64/f64::from(decisions),
-        "trend":books[0].stats(years),"stress":books[1].stats(years),"jump":books[2].stats(years),"spy":books[3].stats(years)}),
+        "trend":books[0].stats(years),"stress":books[1].stats(years),"jump":books[2].stats(years),"spy":books[3].stats(years),"buffer":books[4].stats(years),"buffer_stress":books[5].stats(years)}),
     )
 }
 

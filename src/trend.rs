@@ -116,11 +116,21 @@ pub fn correlation(a: &Observation, b: &Observation) -> f64 {
 }
 
 pub fn leaders(universe: &BTreeMap<String, Observation>, limit: usize) -> Vec<String> {
+    with_buffer(universe, limit, |_| false)
+}
+
+pub fn with_buffer(
+    universe: &BTreeMap<String, Observation>,
+    limit: usize,
+    held: impl Fn(&str) -> bool,
+) -> Vec<String> {
     let mut ranked = universe
         .iter()
         .filter(|(_, o)| o.signal.leader())
         .collect::<Vec<_>>();
     ranked.sort_by(|a, b| b.1.signal.score.total_cmp(&a.1.signal.score));
+    let end = ranked.len().min(3 * limit);
+    ranked[..end].sort_by_key(|(s, _)| !held(s));
     let mut picks = Vec::new();
     for (s, o) in ranked {
         if picks.len() == limit {

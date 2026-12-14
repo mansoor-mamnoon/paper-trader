@@ -19,3 +19,7 @@ The experiment counts an initial purchase cost on SPY. It holds distributions in
 ## Follow-up hypothesis
 
 A turnover buffer can reduce forced sales of recent winners. Keep an existing name while it remains among the top 36 eligible names, subject to correlation limits. Fill empty slots with the same original ranking. Compare on both disclosed periods, including the 50 bp stress. Both periods are already visible. This follow-up is exploratory.
+
+The buffer reduced later annual traded value from 12.55 to 7.07 times equity. Later annualized return was 28.74% at 20 bp and 26.04% at 50 bp. Earlier annualized return was 3.64% with a 46.51% drawdown. This is evidence to test lower turnover, with substantial regime risk. It is insufficient evidence of reliable outperformance.
+
+Run `cargo run --release --locked -- study --cache /path/to/cache --fetch` once. Omit `--fetch` to repeat offline. Keep the cache unchanged for replication. The provider revises histories and the ten-year window rolls forward. The original snapshot had 578 usable histories out of 695, excluding SPY. The 117 unavailable names are listed in the result file.
