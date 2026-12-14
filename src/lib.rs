@@ -14,6 +14,7 @@ pub mod committee;
 pub mod config;
 pub mod desk;
 pub mod execution;
+pub mod filings;
 pub mod forward;
 pub mod fundamentals;
 pub mod graphics;

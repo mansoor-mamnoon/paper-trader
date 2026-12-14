@@ -14,7 +14,7 @@ use std::{
 };
 
 const MEMBERS: &str = "https://raw.githubusercontent.com/fja05680/sp500/a2430f2af0c79ddf0748e91de11bdeb1616ab5a7/S%26P%20500%20Historical%20Components%20%26%20Changes%20(Updated).csv";
-type Membership = BTreeMap<NaiveDate, BTreeSet<String>>;
+pub(crate) type Membership = BTreeMap<NaiveDate, BTreeSet<String>>;
 type Tape = BTreeMap<String, Vec<Session>>;
 fn members(text: &str) -> Result<Membership> {
     let mut all = Membership::new();
@@ -37,7 +37,7 @@ fn members(text: &str) -> Result<Membership> {
     Ok(all)
 }
 
-pub fn run(root: &Path, fetch: bool) -> Result<Value> {
+pub(crate) fn roster(root: &Path, fetch: bool) -> Result<(Membership, BTreeSet<String>)> {
     fs::create_dir_all(root)?;
     let csv = root.join("members.csv");
     if fetch && !csv.exists() {
@@ -53,6 +53,12 @@ pub fn run(root: &Path, fetch: bool) -> Result<Value> {
     {
         symbols.extend(names.iter().cloned());
     }
+    Ok((roster, symbols))
+}
+
+pub fn run(root: &Path, fetch: bool) -> Result<Value> {
+    let (roster, symbols) = roster(root, fetch)?;
+    let end = "2026-08-31".parse::<NaiveDate>()?;
     let mut tape = Tape::new();
     let mut missing = vec![];
     for s in &symbols {

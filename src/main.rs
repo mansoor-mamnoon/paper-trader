@@ -12,6 +12,11 @@ use serde_json::json;
 #[derive(Parser)]
 #[command(version, about)]
 enum Cli {
+    /// Cache dated SEC financial records for the historical stock universe
+    Filings {
+        #[arg(long)]
+        cache: String,
+    },
     /// Run the historical component study from a local cache
     Study {
         #[arg(long)]
@@ -117,6 +122,7 @@ enum Cli {
 
 fn main() -> Result<()> {
     match Cli::parse() {
+        Cli::Filings { cache } => paper_trader::filings::fetch(std::path::Path::new(&cache)),
         Cli::Study { cache, fetch } => {
             println!(
                 "{}",
