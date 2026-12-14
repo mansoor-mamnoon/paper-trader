@@ -3,7 +3,7 @@
 
 # Paper Trader
 
-Eight agents manage a $1,000 paper account of individual US stocks. Rust checks their portfolio, simulates cash-account trades and publishes the evidence behind each decision.
+Eight agent roles manage a $1,000 paper account of individual US stocks. Rust checks their portfolio, simulates cash-account trades and publishes the evidence behind each decision.
 
 [Dashboard](https://mansoor-mamnoon.github.io/paper-trader/) · [Research](https://mansoor-mamnoon.github.io/paper-trader/#desk) · [Operations](https://mansoor-mamnoon.github.io/paper-trader/#ops) · [Account runs](https://github.com/mansoor-mamnoon/paper-trader/actions/workflows/account.yml)
 </div>
@@ -25,10 +25,10 @@ Light bars show held weights. Dark bars show the reviewed plan for the next regu
 ![Company evidence, eight agents, exposure checks, execution and outcome measurement](docs/architecture.svg)
 
 1. Rust reconciles the previous session’s instructions. It screens US company stocks with a minimum $5 billion market cap, $3 price and $25 million daily turnover. SPY is a price benchmark only. Funds cannot enter the portfolio.
-2. Sector scouts and a strategist identify events. A headline classifier, analyst and skeptic examine each company. The daily search also includes large liquid companies across sectors and stocks with sustained momentum.
-3. A fundamental researcher reads price data, headlines and dated SEC annual financials. It estimates the probability of beating SPY, the expected excess return, downside and what would invalidate the thesis. Missing financials disqualify a quality allocation.
+2. Sector scouts and a strategist identify events. A headline classifier, analyst and skeptic examine each company. The price screen samples the 20 largest eligible companies per sector, a rotating fifth of the rest and the attention leaders. It checks 253 sessions against SPY. Up to 12 lagged strength candidates get priority alongside holdings.
+3. A fundamental researcher reads price data, headlines and dated annual SEC financials and newer quarterly comparisons. It estimates the probability of beating SPY, the expected excess return, downside and what would invalidate the thesis. Missing financials disqualify a quality allocation.
 4. The manager proposes the whole book even when cash is zero. A separate reviewer sees the sized trades and can veto individual changes. Rust requests one revised ballot when sizing, missing holdings, vetoes or unused cash warrant another pass. The manager can open, add, hold, trim, exit or replace. Rust applies the limits and records the target for each order.
-5. Forecasts are saved for both selected and skipped stocks. The five-session scorecard compares price returns above SPY from the next open through the fifth close. It includes an equal-name comparison using the highest attention scores and a Brier score for probability accuracy. These diagnostics exclude costs and dividends. They do not represent funded portfolio returns.
+5. Forecasts are saved for both selected and skipped stocks. The five-session scorecard compares stock returns above SPY from the next session’s 6:45 a.m. Pacific bar through the fifth close. It includes an equal-name comparison using the highest attention scores and a Brier score for probability accuracy. These diagnostics include intervening distributions and exclude trading costs. Missing prices or ambiguous splits leave forecasts unscored. The funded account is measured separately.
 
 See the [architecture](docs/PORTFOLIO.md), [allocator](src/portfolio.rs), [agent contracts](src/committee.rs) and [cash simulator](src/execution.rs).
 
@@ -38,18 +38,20 @@ See the [architecture](docs/PORTFOLIO.md), [allocator](src/portfolio.rs), [agent
 |---|---|
 | Individual stocks only | Aim for 10–15 names, maximum 15 |
 | Diversification | Targets capped at 15% per company and 30% per sector |
-| Quality · 40% | Positive net income and operating cash in matched annual SEC facts, plus a favorable business assessment |
-| Momentum · 35% | Positive five- and twenty-session changes, with the latest day below +10% |
-| Events · 25% | Cited company-specific bullish case and completed skeptic check. Skip jumps of 10% or more already flagged as priced in |
+| Quality | Positive net income and operating cash in matched annual SEC facts, plus a favorable business assessment |
+| Momentum | Positive average 12- and 6-month excess returns ending 21 sessions ago, and a close above the 200-session mean |
+| Events | Cited company-specific bullish case and completed skeptic check. A priced-in story cannot qualify as an event |
 | Cash | Seek separate approval for each incremental purchase when at least 0.10% remains. Vetoes and planned sales stay in force. |
 
 New risk requires a five-session forecast of excess return above the modeled 40 basis point round trip. A named replacement also needs that much forecast improvement over the outgoing stock. This is a consistency check on uncalibrated estimates. It cannot establish a trading edge.
 
-The percentages guide allocation. A retained holding can stay in the book without qualifying for an increase. Evidence, exposure limits, price moves, funding restrictions, minimum orders and rounding can leave cash or fewer names. Every position involves risk. Holding only stocks can produce significant drawdowns.
+A stock cannot be increased on a day it gains 5% or more, falls 8% or more, or lacks aligned history. A correlation above 0.75 with another researched stock lowers its maximum buy target to 10%. Annualized volatility of at least 50% or 80% lowers the ceiling to 8% or 5%. The tightest applicable limit wins. Small discretionary requests to resize an existing holding by less than one percentage point are normally held back. Exits and required exposure cuts can proceed.
+
+The manager has no fixed split between strategies. A retained holding can stay in the book without qualifying for an increase. Evidence, exposure limits, price moves, funding restrictions, minimum orders and rounding can leave cash or fewer names. Every position involves risk. Holding only stocks can produce significant drawdowns.
 
 ## Paper execution
 
-The simulator estimates sales at 9:35 a.m. New York time and buys at 9:45 a.m. using the next session’s positive-volume five-minute bars. It records these after the close. Missing windows expire. A $1 minimum purchase, cent budgets, four-decimal share sizing, zero modeled online commission and 0.2% adverse price adjustment per side are simulation assumptions. Set the `PAPER_TRADER_WHOLE_ONLY` environment or repository variable to comma-separated symbols to limit fractional trading. Position cost is tracked on an average-cost basis. Earlier ledger entries retain the historical fee and opening-price model. Earlier marks used estimated liquidation value. New daily marks use closing prices, which can produce a one-time valuation change at the transition.
+The simulator estimates sales at **6:35 a.m. Pacific** and buys at **6:45 a.m. Pacific** (9:35 and 9:45 a.m. Eastern) using the next session’s positive-volume five-minute bars. It records these after the close. Missing windows expire. A $1 minimum purchase, cent budgets, four-decimal share sizing, zero modeled online commission and 0.2% adverse price adjustment per side are simulation assumptions. Set the `PAPER_TRADER_WHOLE_ONLY` environment or repository variable to comma-separated symbols to limit fractional trading. Position cost is tracked on an average-cost basis. Earlier ledger entries retain the historical fee and opening-price model. Earlier marks used estimated liquidation value. New daily marks use closing prices, which can produce a one-time valuation change at the transition.
 
 Sales can fund buys. The simulator tracks unsettled proceeds and restricts resale of quantities bought with them until the next settlement day. It adjusts splits and dividends from provider events and checks SEC exchange-removal notices for verified cash mergers. Provider dates can differ from actual broker credits. It does not model broker-specific eligibility changes, taxes, industry fees, order-book depth, queue priority or guaranteed fills. No live brokerage account is connected.
 
@@ -105,7 +107,7 @@ gh secret set PAPER_TRADER_API_KEY
 gh workflow run account.yml --ref main
 ```
 
-To repeat the most recent evening, use **Stock paper account → Run workflow → repeat_day** with the recorded session date. The workflow archives the original database, runs the eight roles on a temporary copy and checks fills, trades and equity before promotion. It preserves the prior accounting while replacing that evening’s proposals. It uses the saved screen, dated headlines, measured prices and SEC annual filings dated before the session. The original screen may have retained only a subset of the market. Repeating a decision is retrospective research. A new model can contain knowledge from later dates.
+To repeat the most recent evening, use **Stock paper account → Run workflow → repeat_day** with the recorded session date. The workflow archives the original database, runs the eight roles on a temporary copy and checks fills, trades and equity before promotion. It preserves the prior accounting while replacing that evening’s proposals. It uses the saved screen, dated headlines, measured prices and SEC annual and quarterly filings dated before the session. The account workflow refuses a replacement once the next sale window begins. The original screen may have retained only a subset of the market. Repeating a decision is retrospective research. A new model can contain knowledge from later dates.
 
 For a controlled correction before the next execution window, select `revote` with `repeat_day`. Only the manager and reviewer run again. The workflow verifies that saved forecasts, annual financials and upstream transcripts remain unchanged. The new vote can replace pending paper orders. Run metrics count fresh calls, while the transcript includes reused research. The optional `cash_only` workflow setting with `repeat_day` handles an existing ballot that has yet to review residual cash.
 
@@ -117,4 +119,4 @@ For a research-only comparison, run the **Isolated portfolio replay** workflow. 
 
 ## Reading the record
 
-The [December 11 decision review](docs/DECISIONS-2026-12-11.md) traces the original ballot, vetoes, corrections and pending orders. The [historical reviews](docs/) document earlier policies. The series spans several models, changes in valuation and execution rules, and reruns. An archived result cannot establish a profitable strategy. Model forecasts are uncalibrated. Use the [run log](https://github.com/mansoor-mamnoon/paper-trader/actions) to investigate missing or delayed updates.
+The [earlier December 11 decision review](docs/DECISIONS-2026-12-11.md) traces the original ballot, vetoes, corrections and pending orders. The [historical reviews](docs/) document earlier policies. The series spans several models, changes in valuation and execution rules, and reruns. An archived result cannot establish a profitable strategy. Model forecasts are uncalibrated. Use the [run log](https://github.com/mansoor-mamnoon/paper-trader/actions) to investigate missing or delayed updates.

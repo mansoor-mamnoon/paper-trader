@@ -4,7 +4,7 @@ The production desk works in New York exchange sessions. SPY is a reference seri
 
 1. Settle outstanding instructions in time order using the cash ledger. Reconcile fills and corporate events before doing any research. Save the accounting checkpoint separately from a completed manager decision.
 2. Research incumbents alongside candidates from the attention screen and a diversified list of large liquid issuers. Read dated financial statements for quality, price and volume for momentum and attributed headlines for events. Record unavailable evidence.
-3. The manager sees all incumbents and eligible candidates even with zero cash. It requests a portfolio of 10–15 companies, starting near 40% quality, 35% momentum and 25% events. Each holding can be kept, increased, trimmed, replaced or closed. A reviewer sees the evidence for proposed changes.
+3. The manager sees all incumbents and eligible candidates even with zero cash. It requests a portfolio of 10–15 companies with no fixed strategy mix. Each holding can be kept, increased, trimmed, replaced or closed. A reviewer sees the evidence for proposed changes.
 4. Rust reconciles preferences with existing positions, a 15% name cap, a 30% sector cap and a 15-position limit. Allocate residual dollars only to authorized names. Preserve reasons for remaining cash. No funds, shorts, leverage or live order routing.
 5. Persist forecasts before outcomes. Measure proposed and skipped names against SPY over the next five sessions. Keep a benchmark and a simple mechanical comparison separate from the funded book.
 6. Publish the same versioned report to the account branch and dashboard. Preserve each historical decision before re-running it. A Friday rerun may change Monday orders, never Friday fills or prior equity.
@@ -15,15 +15,25 @@ The production desk works in New York exchange sessions. SPY is a reference seri
 |---|---|
 | `desk.rs` and `redecision.rs` | Live daily research and an isolated repeat of the latest saved session |
 | `fundamentals.rs` and `committee.rs` | Match fiscal periods, check filing dates, collect independent forecasts, review the full proposed book |
+| `trend.rs`, `risk.rs` and `study.rs` | Compute aligned returns, volatility, pair correlations and the [historical comparisons](RESEARCH.md) |
+| `forward.rs` | Compare gross closing marks after actual paper costs against SPY with distributions in cash |
 | `portfolio.rs` | Reserve retained holdings, enforce exposure limits and scale increases down to available room |
 | `calendar.rs` and `execution.rs` | Set regular trading windows and settlement dates, apply partial sales, track restricted purchases |
 | `broker.rs` and `store.rs` | Value positions, reconcile corporate events and persist accounting and research checkpoints |
 | `outcomes.rs` and `verify.rs` | Score matured forecasts and independently validate the order book against its report |
 | `graphics.rs` and `site.rs` | Write SVG graphics, dashboard state and transcript data from one account revision |
 
+### Search and scoring
+
+Each live run saves the eligible stock list. It requests two years of prices for holdings, outstanding and maturing orders, the 60 leading attention names, up to 20 large issuers per sector and one rotating fifth of the remainder. The screen requires 253 dates matching SPY. Returns use split-adjusted prices and cash dividends. Ranking uses the average of two lagged excess returns divided by trailing 63-session daily volatility, with a 1% floor. Incumbents still in the top 36 eligible names receive priority. The shortlist skips closely correlated pairs. Agents can reject the entire shortlist. Being researched confers no right to funding.
+
+The first screened decision is a retrospective rerun. Older reports lacked full membership, so it draws from past attention lists, which favor newsworthy stocks. Historical prices can be revised, a ticker can change owners and the latest recorded capitalization can be stale. SEC quality evidence requires matched annual income and operating cash flow. Newer reported quarters use only 75–105 day periods and exclude same-day filings.
+
+The original curve preserves the legacy net liquidation marks and price-only SPY history. The forward comparison starts at the preceding gross close before the first screened fills. It compares realized paper costs and marked holdings against SPY closing prices plus cash dividends. A stale holding or ambiguous benchmark history pauses comparison. The separate five-session diagnostics start at the same 6:45 a.m. Pacific reference bar for each stock and SPY, before costs. Only the final ballot counts for unscored names. Overlapping forecasts share market events.
+
 ### From proposals to orders
 
-The manager assigns absolute target weights in basis points. One hundred basis points equal 1% of equity. The suggested strategy mix guides the manager and never forces a portfolio increase. An increase requires eligible evidence and an estimated five-session return above SPY greater than the modeled round-trip cost. A named switch also has to clear that cost relative to its outgoing holding. These estimates come from the model and can be wrong.
+The manager assigns absolute target weights in basis points. One hundred basis points equal 1% of equity. Quality, lagged strength and company events are distinct ways to qualify for an increase. An increase requires eligible evidence and an estimated five-session return above SPY greater than the modeled round-trip cost. A named switch also has to clear that cost relative to its outgoing holding. These estimates come from the model and can be wrong.
 
 Rust keeps the unsold part of every holding first. It applies the single-stock cap and then reduces any remaining sector excess proportionally. Buys can use the remaining sector and cash capacity up to the proposed targets. Largest remainders resolve integer rounding. The reviewer sees the resulting orders and the evidence. Rust withholds the manager’s rationale from review prompts to reduce anchoring. The reviewer can veto a specific change with a reason. Both roles may use the same model. A veto cancels both sides of a named switch. A retained holding can still face a mandatory exposure cut.
 
