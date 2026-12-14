@@ -18,7 +18,7 @@ The [account branch](https://github.com/mansoor-mamnoon/paper-trader/tree/accoun
 
 ![Current and target weights by company, strategy and action](https://raw.githubusercontent.com/mansoor-mamnoon/paper-trader/account/site/allocation.svg)
 
-Light bars show held weights. Dark bars show the reviewed plan for the next regular session. Orders can expire or fill for less than the proposed change.
+Light bars show held weights. Dark bars show the reviewed plan for the next regular session. Orders can expire or fill for less than the proposed change. The Rust `verify` command simulates the same orders at unchanged closing prices in a separate in-memory account. Its `flat_price_preview` measures turnover, slippage and residual cash without posting a fill.
 
 ## Does it beat the benchmark?
 
@@ -35,7 +35,7 @@ The [ledger before the screen](https://github.com/mansoor-mamnoon/paper-trader/t
 1. Rust reconciles the previous session’s instructions. It screens US company stocks with a minimum $5 billion market cap, $3 price and $25 million daily turnover. SPY is a price benchmark only. Funds cannot enter the portfolio.
 2. Sector scouts and a strategist identify events. A headline classifier, analyst and skeptic examine each company. The price screen samples the 20 largest eligible companies per sector, a rotating fifth of the rest and the attention leaders. It checks 253 sessions against SPY. Up to 12 lagged strength candidates get priority alongside holdings.
 3. A fundamental researcher reads price data, headlines and dated annual SEC financials and newer quarterly comparisons. It estimates the probability of beating SPY, the expected excess return, downside and what would invalidate the thesis. Missing financials disqualify a quality allocation.
-4. The manager proposes the whole book even when cash is zero. A separate reviewer sees the sized trades and can veto individual changes. Rust requests one revised ballot when sizing, missing holdings, vetoes or unused cash warrant another pass. The manager can open, add, hold, trim, exit or replace. Rust applies the limits and records the target for each order.
+4. The manager proposes the whole book even when cash is zero. The reviewer checks reductions and purchases in separate calls, with an explicit verdict per discretionary trade. Quality and momentum can qualify without a fresh news catalyst. Rust requests one revised ballot when sizing, missing holdings, vetoes or unused cash warrant another pass. The manager can open, add, hold, trim, exit or replace. Rust applies the limits and records the target for each order.
 5. Forecasts are saved for both selected and skipped stocks. The five-session scorecard compares stock returns above SPY from the next session’s 6:45 a.m. Pacific bar through the fifth close. It includes an equal-name comparison using the highest attention scores and a Brier score for probability accuracy. These diagnostics include intervening distributions and exclude trading costs. Missing prices or ambiguous splits leave forecasts unscored. The funded account is measured separately.
 
 See the [architecture](docs/PORTFOLIO.md), [allocator](src/portfolio.rs), [agent contracts](src/committee.rs) and [cash simulator](src/execution.rs).

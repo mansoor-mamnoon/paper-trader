@@ -31,6 +31,17 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         .unwrap_or(Value::Null);
     let day = latest["day"].as_str().unwrap_or("").to_string();
     let since = days_before(if day.is_empty() { "2026-01-01" } else { &day }, 30);
+    // Never simulate an earlier ballot against a later settlement checkpoint.
+    let preview = if state.decided_session == day
+        && !state.pending.is_empty()
+        && latest["research"]["screen"]["day"] == day
+        && latest["at"].as_f64() == Some(state.last_at)
+    {
+        let report = serde_json::from_str(&reports[0].1)?;
+        crate::verify::preview(&state, &report)?
+    } else {
+        Value::Null
+    };
     let equity = state.equity();
     let benchmark = state.benchmark_value.unwrap_or(START_CASH);
     let days: Vec<Value> = reports
@@ -68,6 +79,7 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         },
         "positions": state.positions.values().collect::<Vec<_>>(),
         "funding":{"settled":state.funding.settled(state.cash),"proceeds":state.funding.proceeds,"locked":state.funding.locked},
+        "flat_price_preview":preview,
         "forward":crate::forward::summary(store)?,
         "outcomes":crate::outcomes::summary(store)?,
         "pending": state.pending,
