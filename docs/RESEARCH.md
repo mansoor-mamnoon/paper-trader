@@ -9,3 +9,13 @@ At each month end, calculate trailing 12-month and 6-month returns ending 21 ses
 Compare with SPY and a mechanical control buying the 12 largest one-day gainers among the same available names. Rebalance at the following session's open. Include distributions, charge 20 basis points per traded dollar and stress at 50. Report drawdown and turnover. Where prices disappear during a holding, record the loss and count it. Report unavailable histories. Downloaded histories can omit delisted stocks, contain ticker changes or reflect restatements. These biases limit interpretation even with historical membership.
 
 The test isolates stock selection. It cannot reproduce the past decisions of a modern language model, the desk's exact intraday windows or a fully investable index. Evaluate the funded policy separately on forward observations from the saved ledger. Keep prior accounting history and historical ballots. No reported test can guarantee future excess returns.
+
+## First result
+
+[Machine-readable data](screen-study.json) include 104 monthly decisions. The lagged screen returned 2.86% annualized versus 8.90% for SPY during development. In the later panel, it returned 23.88% versus 21.87% with a deeper 28.36% drawdown versus 18.31%. Raising one-way costs to 50 basis points reduced its later annualized return to 19.30%. Selecting the prior day's biggest gainers trailed SPY in both panels. The trend result is too fragile to justify deploying it alone.
+
+The experiment counts an initial purchase cost on SPY. It holds distributions in cash until a rebalance. SPY has no subsequent rebalance. The periods reset independently. Historical price data are incomplete. Available observations covered 85.5% and 95.0% of possible stock-months. No selected stock triggered the missing-quote loss convention. This is a price-screen experiment only.
+
+## Follow-up hypothesis
+
+A turnover buffer can reduce forced sales of recent winners. Keep an existing name while it remains among the top 36 eligible names, subject to correlation limits. Fill empty slots with the same original ranking. Compare on both disclosed periods, including the 50 bp stress. Both periods are already visible. This follow-up is exploratory.
