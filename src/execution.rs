@@ -163,20 +163,28 @@ pub fn execute(store: &Store, state: &mut State, prices: &Prices, at: f64) -> Re
     if at < timestamp(day, 50) as f64 {
         return Ok(());
     }
-    state.funding.advance(day);
-    let orders = std::mem::take(&mut state.pending);
-    // Apply updated risk classifications at execution, keeping the historical
-    // position snapshot intact when a decision is replayed.
-    for (s, p) in &mut state.positions {
-        if let Some(o) = orders.get(s) {
-            p.sector.clone_from(&o.sector);
-        } else if let Some(sector) = crate::sectors::SECTORS
-            .iter()
-            .find(|v| v.tickers.contains(&s.as_str()))
-        {
-            p.sector = sector.id.into();
+    // Recover every sector (including holds) and the named switch dependency
+    // from the signal-time ballot. Never use a later report to alter a fill.
+    let ballot = store
+        .reports(1)?
+        .pop()
+        .map(|(_, body)| serde_json::from_str::<crate::desk::Report>(&body))
+        .transpose()?
+        .filter(|r| r.at == signal)
+        .and_then(|r| r.research.plan);
+    let mut replaces = BTreeMap::new();
+    if let Some(plan) = ballot {
+        for t in plan.targets {
+            if let Some(p) = state.positions.get_mut(&t.choice.symbol) {
+                p.sector = t.sector;
+            }
+            if !t.choice.replaces.is_empty() {
+                replaces.insert(t.choice.symbol, t.choice.replaces);
+            }
         }
     }
+    state.funding.advance(day);
+    let orders = std::mem::take(&mut state.pending);
     for buy in [false, true] {
         let marks = mark(state, prices, buy);
         let equity = state.equity();
@@ -202,6 +210,12 @@ pub fn execute(store: &Store, state: &mut State, prices: &Prices, at: f64) -> Re
             let held = state.positions.get(s).map_or(0., |p| p.market_value);
             let mut pnl = 0.;
             let (quantity, price) = if buy {
+                if let Some(old) = replaces.get(s)
+                    && state.positions.contains_key(old)
+                {
+                    expire(&format!("paired exit of {old} did not complete"))?;
+                    continue;
+                }
                 if !marks
                     || (!state.positions.contains_key(s) && state.positions.len() >= MAX_NAMES)
                     || s == "SPY"
@@ -365,6 +379,76 @@ mod tests {
         assert_eq!(s.cash, 5.);
         assert_eq!(s.positions["OLD"].quantity, 5.);
     }
+    #[test]
+    fn cash_cannot_bypass_an_unfilled_named_exit() {
+        use crate::portfolio::{Choice, Plan, Target};
+        let db = Store::open(":memory:").unwrap();
+        let fri = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let at = timestamp(fri, 50) as f64;
+        let mut s = State {
+            cash: 900.,
+            ..State::default()
+        };
+        s.positions.insert(
+            "OLD".into(),
+            Position {
+                symbol: "OLD".into(),
+                quantity: 1.,
+                market_value: 100.,
+                ..Position::default()
+            },
+        );
+        for (symbol, side, bps) in [("OLD", "SELL", 0), ("NEW", "BUY", 1000)] {
+            s.pending.insert(
+                symbol.into(),
+                Order {
+                    at,
+                    side: side.into(),
+                    target_bps: Some(bps),
+                    ..Order::default()
+                },
+            );
+        }
+        let mut report = crate::desk::Report {
+            at,
+            ..Default::default()
+        };
+        report.research.plan = Some(Plan {
+            targets: vec![Target {
+                choice: Choice {
+                    symbol: "NEW".into(),
+                    sleeve: "quality".into(),
+                    desired_bps: 1000,
+                    reason: "paired".into(),
+                    replaces: "OLD".into(),
+                },
+                sector: "chips".into(),
+                current_bps: 0,
+                target_bps: 1000,
+                action: "REPLACE".into(),
+            }],
+            ..Default::default()
+        });
+        db.put_report("2026-12-11", at, &serde_json::to_string(&report).unwrap())
+            .unwrap();
+        let w = Window {
+            sell: None,
+            buy: Some(100.),
+            whole_only: false,
+        };
+        let prices = [("OLD".into(), w), ("NEW".into(), w)].into();
+        execute(
+            &db,
+            &mut s,
+            &prices,
+            timestamp(calendar::next(fri), 55) as f64,
+        )
+        .unwrap();
+        assert_eq!(s.cash, 900.);
+        assert_eq!(db.fill_count().unwrap(), 0);
+        assert!(s.pending.is_empty());
+    }
+
     #[test]
     fn rotate_after_confirmed_partial_sale_and_lock_unsettled_quantity() {
         let db = Store::open(":memory:").unwrap();

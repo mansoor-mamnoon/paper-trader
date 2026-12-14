@@ -120,6 +120,10 @@ pub fn supported(report: &Report, symbol: &str, order: &Order) -> bool {
     };
     plan.targets.iter().any(|t| {
         t.choice.symbol == symbol
+            && !plan.blocks.contains_key(symbol)
+            && !plan.omitted.iter().any(|s| s == symbol)
+            && t.target_bps <= t.choice.desired_bps
+            && t.sector == card.sector
             && Some(t.target_bps) == order.target_bps
             && t.target_bps > t.current_bps
             && t.sector == order.sector
