@@ -2440,7 +2440,7 @@ mod tests {
         let db = Store::open(":memory:").unwrap();
         let model = Scripted::new(|role, subject, user, schema| match role {
             Agent::Fundamental => Ok(
-                json!({"beat_spy_pct":52,"excess_bps":30,"downside_bps":300,"quality":false,"thesis":"Price trend","invalidation":"Trend fails"}),
+                json!({"beat_spy_pct":52,"excess_bps":80,"downside_bps":300,"quality":false,"thesis":"Price trend","invalidation":"Trend fails"}),
             ),
             Agent::Manager => {
                 let rows = schema["properties"]["choices"]["items"]["properties"]["symbol"]["enum"]
@@ -2450,7 +2450,7 @@ mod tests {
                     json!({"choices": rows.iter().map(|s|json!({"symbol":s,"sleeve":"momentum","desired_bps":834,"reason":"Momentum","replaces":""})).collect::<Vec<_>>(),"note":"Diversified"}),
                 )
             }
-            Agent::Reviewer => Ok(json!({"block":[],"reason":"Confirmed portfolio"})),
+            Agent::Reviewer => Ok(json!({"blocks":[],"reason":"Confirmed portfolio"})),
             _ => brain().ask(role, subject, "", user, schema),
         });
         let friday = crate::execution::date(AT);

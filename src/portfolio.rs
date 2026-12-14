@@ -36,6 +36,9 @@ pub struct Plan {
     pub cash_bps: u32,
     pub constraints: Vec<String>,
     pub review: String,
+    pub requested_bps: Option<u32>,
+    pub omitted: Vec<String>,
+    pub blocks: BTreeMap<String, String>,
 }
 
 pub fn current(state: &State, symbol: &str) -> u32 {

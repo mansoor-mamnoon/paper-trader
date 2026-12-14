@@ -316,9 +316,10 @@ function portfolio(d) {
     $("plan-day").textContent = d.latest.day + (research.replay ? " · Rerun" : "");
     $("allocation-plot").src = "allocation.svg?v=" + d.generated_at;
     const mix = {quality:0, momentum:0, event:0, cash:p.cash_bps};
-    for (const t of p.targets) mix[t.choice.sleeve] += t.target_bps;
+    for (const t of p.targets) if (t.target_bps) mix[t.choice.sleeve] = (mix[t.choice.sleeve] || 0) + t.target_bps;
     $("mix").innerHTML = Object.entries(mix).map(([k,v]) => `<span>${esc(k)} <b>${(v/100).toFixed(2)}%</b></span>`).join("");
-    $("review").textContent = "Independent review · " + p.review;
+    const vetoes = Object.entries(p.blocks || {}).map(([symbol,reason]) => symbol + " · " + reason);
+    $("review").textContent = ["Independent review · " + p.review, ...vetoes].join(" ");
     $("constraints").textContent = [...p.constraints, "Settled cash " + usd(d.funding?.settled)].join(" ");
   }
   if (o?.recorded) {
