@@ -344,6 +344,10 @@ function portfolio(d) {
     const sim = d.flat_price_preview;
     $("preview").hidden = !sim;
     if (sim) $("preview").textContent = `If prices stay flat on ${sim.day}, the simulator fills ${sim.fills} of ${sim.orders} orders, trades ${usd(sim.traded)}, charges ${usd(sim.cost)} in slippage and leaves ${usd(sim.cash)} cash. Actual prices and availability can change.`;
+    if (sim?.target_turnover) {
+      const t = sim.target_turnover;
+      $("preview").textContent += ` The caps require selling at least ${(t.minimum_sales_for_caps_bps/100).toFixed(2)}% of equity. Additional proposed sales total ${(t.additional_sales_bps/100).toFixed(2)}%.`;
+    }
     const vetoes = Object.entries(p.blocks || {}).map(([symbol,reason]) => symbol + " · " + reason);
     $("review").textContent = ["Reviewer · " + p.review, ...vetoes].join(" ");
     $("constraints").textContent = [...p.constraints, "Settled cash " + usd(d.funding?.settled)].join(" ");

@@ -58,6 +58,7 @@
     <div class="card">
       <div class="head"><h2>Today's decisions</h2><span class="label" id="today-day"></span></div>
       <p id="focus" class="small"></p>
+      <p class="small muted">The explanations below come from the model. Dividend yields, free cash flow yields and trailing twelve-month ratios are unverified. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/SCREEN-2026-12-11.md">Read the December 11 audit</a></p>
       <ul class="list" id="decisions"></ul>
       <div id="note" class="small muted"></div>
     </div>
@@ -69,7 +70,7 @@
   </section>
 
   <section class="view" id="view-desk" hidden>
-    <div class="card"><h2>Stock research</h2><p class="small muted" style="margin-top:6px">The analyst gives a case for each stock, and the skeptic checks it against the evidence. Headline labels and arguments are model outputs.</p></div>
+    <div class="card"><h2>Stock research</h2><p class="small muted" style="margin-top:6px">The analyst gives a case for each stock, and the skeptic checks it against the evidence. Headline labels and arguments are model outputs. Check them against the dated filings. The desk lacks verified dividend yields, free cash flow yields and trailing twelve-month figures.</p></div>
     <div class="card" id="screen" hidden></div>
     <div class="card" id="overnight" hidden></div>
     <div id="cards"></div>
@@ -117,6 +118,15 @@
         <tr><td>Jan 2023–Aug 2026</td><td class="num">28.74%</td><td class="num">26.04%</td><td class="num">22.32%</td></tr>
         <tr><td><b>Continuous</b></td><td class="num"><b>13.42%</b></td><td class="num">10.93%</td><td class="num"><b>14.65%</b></td></tr></tbody></table></div>
       <p class="small muted">The screen kept qualifying incumbents and charged 0.20% per trade, or 0.50% under higher costs. The worst continuous drawdowns were 46.51% for the screen and 33.70% for SPY. Missing histories for 117 stocks and changes made after seeing results limit the test. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/RESEARCH.md">Review assumptions and uncertainty</a></p>
+    </section>
+    <section class="card">
+      <div class="head"><h2>Did trading less help?</h2><span class="label">Financial statements and price strength</span></div>
+      <p class="small">Quarterly rebalancing cut trading by 37% and added 0.52 percentage points per year over monthly rebalancing. Both versions still trailed SPY over the full test.</p>
+      <div class="scroll"><table><thead><tr><th>Jan 2018–Aug 2026</th><th class="num">Annual return</th><th class="num">Annual trading / equity</th><th class="num">Worst drawdown</th></tr></thead>
+      <tbody><tr><td>Monthly ranks</td><td class="num">11.51%</td><td class="num">4.69×</td><td class="num">30.76%</td></tr>
+      <tr><td>Quarterly ranks</td><td class="num">12.02%</td><td class="num">2.94×</td><td class="num">33.39%</td></tr>
+      <tr><td>SPY reinvested</td><td class="num">14.65%</td><td class="num">0.12×</td><td class="num">33.70%</td></tr></tbody></table></div>
+      <p class="small muted">This research portfolio ranks stocks by earnings margin, operating cash relative to revenue, growth and price strength. Only 64% of historical company-months had matched data. From the August 31 close through December 11, the quarterly portfolio lost 13.77% and SPY lost 7.82%. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/QUALITY.md">Review all controls and data gaps</a></p>
     </section>
     <div class="card"><h2>Data sources</h2><ul class="list small" id="sources" style="margin-top:6px"></ul></div>
     <div class="card"><h2>Models and scheduling</h2><p class="small" style="margin-top:8px">NVIDIA Nemotron 3 Ultra 550B handles eight agent roles. Failed hosted questions go to local Qwen3.5 9B. GitHub Actions runs after the US close, with catch-up triggers and a watchdog for missed sessions. Scheduling delays and provider outages can interrupt a run.</p></div>
