@@ -1,0 +1,11 @@
+# Testing the stock screen
+
+## Protocol recorded before the first run
+
+The question is whether persistent strength offers useful evidence beyond recent attention. Use [dated S&P 500 memberships](https://github.com/fja05680/sp500/tree/a2430f2af0c79ddf0748e91de11bdeb1616ab5a7) and daily USD bars from the same provider as the desk. Membership is carried forward from the last available observation. Use January 2018 through December 2022 for development. Reserve January 2023 through August 2026 for a separate chronological check. Report both, including losses.
+
+At each month end, calculate trailing 12-month and 6-month returns ending 21 sessions earlier, relative to SPY. Average those two differences and divide by daily volatility over the last 63 sessions, with a volatility floor. This is a hypothesis inspired by [Kenneth French's prior-month exclusion](https://mba.tuck.dartmouth.edu/pages/Faculty/ken.French/Data_Library/det_10_port_form_pr_12_2.html). It reduces the influence of a recent news spike. Require positive relative strength and a close above the trailing 200-session mean. Avoid entries immediately after a gain of at least 5%. Rank, then choose up to 12 stocks, skipping names with daily correlation above 0.75 to an earlier pick. Use equal dollar targets. Leave missing slots in cash. No shorting or borrowing.
+
+Compare with SPY and a mechanical control buying the 12 largest one-day gainers among the same available names. Rebalance at the following session's open. Include distributions, charge 20 basis points per traded dollar and stress at 50. Report drawdown and turnover. Where prices disappear during a holding, record the loss and count it. Report unavailable histories. Downloaded histories can omit delisted stocks, contain ticker changes or reflect restatements. These biases limit interpretation even with historical membership.
+
+The test isolates stock selection. It cannot reproduce the past decisions of a modern language model, the desk's exact intraday windows or a fully investable index. Evaluate the funded policy separately on forward observations from the saved ledger. Keep prior accounting history and historical ballots. No reported test can guarantee future excess returns.
