@@ -27,7 +27,7 @@ Light bars show held weights. Dark bars show the reviewed plan for the next regu
 1. Rust reconciles the previous session’s instructions. It screens US company stocks with a minimum $5 billion market cap, $3 price and $25 million daily turnover. SPY is a price benchmark only. Funds cannot enter the portfolio.
 2. Sector scouts and a strategist identify events. A headline classifier, analyst and skeptic examine each company. The daily search also includes large liquid companies across sectors and stocks with sustained momentum.
 3. A fundamental researcher reads price data, headlines and dated SEC annual financials. It estimates the probability of beating SPY, the expected excess return, downside and what would invalidate the thesis. Missing financials disqualify a quality allocation.
-4. The manager proposes the whole book even when cash is zero. A separate reviewer sees incumbents and alternatives and can block unsupported changes. The manager can open, add, hold, trim, exit or replace. Rust applies the limits and records the target for each order.
+4. The manager proposes the whole book even when cash is zero. A separate reviewer sees the sized trades and can veto individual changes. Rust requests one revised ballot when sizing, missing holdings, vetoes or unused cash warrant another pass. The manager can open, add, hold, trim, exit or replace. Rust applies the limits and records the target for each order.
 5. Forecasts are saved for both selected and skipped stocks. The five-session scorecard compares price returns above SPY from the next open through the fifth close. It includes an equal-name comparison using the highest attention scores and a Brier score for probability accuracy. These diagnostics exclude costs and dividends. They do not represent funded portfolio returns.
 
 See the [architecture](docs/PORTFOLIO.md), [allocator](src/portfolio.rs), [agent contracts](src/committee.rs) and [cash simulator](src/execution.rs).
@@ -41,9 +41,11 @@ See the [architecture](docs/PORTFOLIO.md), [allocator](src/portfolio.rs), [agent
 | Quality · 40% | Positive net income and operating cash in matched annual SEC facts, plus a favorable business assessment |
 | Momentum · 35% | Positive five- and twenty-session changes, with the latest day below +10% |
 | Events · 25% | Cited company-specific bullish case and completed skeptic check. Skip jumps of 10% or more already flagged as priced in |
-| Cash | Redistribute spare target weight among approved names. Report any remaining capacity gap |
+| Cash | Ask the manager to deploy spare cash. Respect the approved weight for each name and report any shortfall. |
 
-The percentages guide allocation. Evidence, exposure limits, price moves, funding restrictions, minimum orders and rounding can leave cash or fewer names. Every position involves risk. Holding only stocks can produce significant drawdowns.
+New risk requires a five-session forecast of excess return above the modeled 40 basis point round trip. A named replacement also needs that much forecast improvement over the outgoing stock. This is a consistency check on uncalibrated estimates. It cannot establish a trading edge.
+
+The percentages guide allocation. A retained holding can stay in the book without qualifying for an increase. Evidence, exposure limits, price moves, funding restrictions, minimum orders and rounding can leave cash or fewer names. Every position involves risk. Holding only stocks can produce significant drawdowns.
 
 ## Paper execution
 
@@ -104,6 +106,8 @@ gh workflow run account.yml --ref main
 ```
 
 To repeat the most recent evening, use **Stock paper account → Run workflow → repeat_day** with the recorded session date. The workflow archives the original database, runs the eight roles on a temporary copy and checks fills, trades and equity before promotion. It preserves the prior accounting while replacing that evening’s proposals. It uses the saved screen, dated headlines, measured prices and SEC annual filings dated before the session. The original screen may have retained only a subset of the market. Repeating a decision is retrospective research. A new model can contain knowledge from later dates.
+
+For a controlled correction before the next execution window, select `revote` with `repeat_day`. Only the manager and reviewer run again. The workflow verifies that saved forecasts, annual financials and upstream transcripts remain unchanged. The new vote can replace pending paper orders. Run metrics count fresh calls, while the transcript includes reused research.
 
 For a research-only comparison, run the **Isolated portfolio replay** workflow. It writes an artifact and has read-only repository permissions. The Rust `verify` command checks the manager’s plan against the serialized orders and optionally compares the balances, fills, equity history and closed trades with an original database.
 
