@@ -14,7 +14,8 @@ use crate::broker;
 use crate::buzz::{self, Attention, Buzz, SourceNote};
 use crate::config::{
     CLASSIFY_BATCH, FOCUS_CANDIDATES, HEADLINE_DAYS, HEADLINES_PER_STOCK, MANAGER_MEMORY,
-    MAX_FOCUS, NEWSBOOK_MEMORY, PRESCREEN, SCOUT_HEADLINES, SCOUT_NAMES, TRADE_MEMORY, WILDCARDS,
+    MAX_FOCUS, MIN_DOLLAR_VOLUME, MIN_PRICE, NEWSBOOK_MEMORY, PRESCREEN, SCOUT_HEADLINES,
+    SCOUT_NAMES, TRADE_MEMORY, WILDCARDS,
 };
 use crate::llm::{Brain, map_questions};
 use crate::market::{self, Listing, Quote};
@@ -276,7 +277,7 @@ fn buzz_line(item: &Buzz) -> String {
     line
 }
 
-fn facts(
+pub(crate) fn facts(
     listing: Option<&Listing>,
     quote: Option<&Quote>,
     attention: Option<&Attention>,
@@ -668,6 +669,27 @@ pub fn run_with_snapshot(
     let all_scored = buzz::score_all(&eligible, &attention);
     let mut ranked: Vec<Buzz> = all_scored.iter().take(PRESCREEN).cloned().collect();
     let mut wanted: BTreeSet<String> = ranked.iter().map(|b| b.listing.symbol.clone()).collect();
+    // Broad, liquid sector coverage plus a rotating fifth of the remaining
+    // universe. Daily screen membership is saved even when a bar is missing.
+    if feed.wall_clock().is_some() && feed.whole_book() {
+        let bucket = day
+            .parse::<chrono::NaiveDate>()?
+            .signed_duration_since("2000-01-01".parse()?)
+            .num_days()
+            .rem_euclid(5);
+        for sector in &SECTORS {
+            let mut group: Vec<_> = eligible
+                .iter()
+                .filter(|l| sectors::sector_of(l).id == sector.id)
+                .collect();
+            group.sort_by(|a, b| b.market_cap.total_cmp(&a.market_cap));
+            for (i, l) in group.into_iter().enumerate() {
+                if i < 20 || i % 5 == bucket as usize {
+                    wanted.insert(l.symbol.clone());
+                }
+            }
+        }
+    }
     wanted.extend(state.positions.keys().cloned());
     wanted.extend(state.pending.keys().cloned());
     wanted.extend(crate::outcomes::due(store, &day)?);
@@ -675,6 +697,19 @@ pub fn run_with_snapshot(
     let lap = Lap::quiet("data: daily bars");
     let (mut quotes, quote_errors) = feed.histories(&wanted);
     report.metrics.stages.push(lap.end());
+    if feed.wall_clock().is_some() && feed.whole_book() {
+        for q in quotes.values_mut() {
+            q.bars.retain(|b| market::day_of(b.at) <= day);
+            q.actions.retain(|a| a.date <= at);
+        }
+        anyhow::ensure!(
+            quotes
+                .get("SPY")
+                .and_then(Quote::last)
+                .is_some_and(|b| market::day_of(b.at) == day),
+            "stale SPY close"
+        );
+    }
     let discovery = feed.cash_mergers(&state, &quotes, &day, at);
     for symbol in state.positions.keys() {
         if let Some(error) = quote_errors.get(symbol)
@@ -993,6 +1028,46 @@ pub fn run_with_snapshot(
                 .into_iter()
                 .filter(|b| quotes.get(&b.listing.symbol).is_some_and(Quote::is_stock)),
         );
+    }
+    if feed.whole_book() && feed.wall_clock().is_some() {
+        let names: BTreeSet<_> = state.positions.keys().cloned().collect();
+        let mut universe = BTreeMap::new();
+        for (s, q) in &quotes {
+            if s == "SPY"
+                || names.contains(s)
+                || (by_symbol
+                    .get(s.as_str())
+                    .is_some_and(|l| market::ineligible(l, &funds).is_none())
+                    && q.last().is_some_and(|b| {
+                        b.close >= MIN_PRICE && b.volume * b.close >= MIN_DOLLAR_VOLUME
+                    }))
+            {
+                universe.insert(s.clone(), q.clone());
+            }
+        }
+        let mut screen = crate::risk::Screen::build(&universe, day.parse()?, &names)?;
+        let mut seen = names.clone();
+        let mut final_pool = Vec::new();
+        for s in &screen.leaders {
+            if let Some(b) = all_scored.iter().find(|b| &b.listing.symbol == s)
+                && seen.insert(s.clone())
+            {
+                final_pool.push(b.clone());
+            }
+        }
+        for b in candidates {
+            let s = &b.listing.symbol;
+            if screen.ceiling(s) > 0 && seen.insert(s.clone()) {
+                final_pool.push(b);
+            }
+            if final_pool.len() >= 24 {
+                break;
+            }
+        }
+        screen.restrict(&seen);
+        report.research.screen = screen;
+        candidates = final_pool;
+        store.save_universe(&day, &eligible)?;
     }
     report.funnel.candidates = candidates.len();
     report.metrics.stages.push(stage.end());

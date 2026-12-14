@@ -261,6 +261,7 @@ impl Store {
                 closed_at REAL, entry REAL, exit REAL, pnl REAL, return_pct REAL, thesis TEXT,
                 exit_reason TEXT);
             CREATE TABLE IF NOT EXISTS predictions(day TEXT,symbol TEXT,start TEXT,end TEXT,probability REAL,target INTEGER,control INTEGER,forecast TEXT,excess REAL,PRIMARY KEY(day,symbol));
+            CREATE TABLE IF NOT EXISTS universes(day TEXT PRIMARY KEY,body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS reports (day TEXT PRIMARY KEY, at REAL, body TEXT);",
         )?;
         let has_speed: bool = db
@@ -747,6 +748,27 @@ impl Store {
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Preserve the first observed eligible universe to avoid reconstructing
+    /// old membership from a future listing.
+    pub fn save_universe(&self, day: &str, rows: &[crate::market::Listing]) -> Result<()> {
+        self.db.execute(
+            "INSERT OR IGNORE INTO universes VALUES (?,?)",
+            params![day, serde_json::to_string(rows)?],
+        )?;
+        self.db
+            .execute("DELETE FROM universes WHERE day<date(?,'-60 days')", [day])?;
+        Ok(())
+    }
+
+    pub fn universe(&self, day: &str) -> Result<Vec<crate::market::Listing>> {
+        let body: String = self.db.query_row(
+            "SELECT COALESCE((SELECT body FROM universes WHERE day=?),'[]')",
+            [day],
+            |row| row.get(0),
+        )?;
+        Ok(serde_json::from_str(&body)?)
     }
 
     pub fn put_report(&self, day: &str, at: f64, body: &str) -> Result<()> {
