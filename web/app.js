@@ -161,16 +161,18 @@ async function overnightResearch() {
 function desk(d) {
   const r = d.latest;
   const screen = r?.research?.screen;
+  const cards = r?.cards || [];
+  const gaps = cards.filter(c => !r?.research?.financials?.[c.symbol]).map(c => c.symbol);
   $("screen").hidden = !screen?.day;
   if (screen?.day) {
     const note = r.sources?.find(s => s.name === "Historical stock screen");
     $("screen").innerHTML = `<div class="head"><h2>Lagged strength</h2><span class="label">${screen.evaluated} aligned histories</span></div>
       <p class="mono small">${esc(screen.leaders.join(" · ") || "No qualifying stocks")}</p>
-      <p class="small muted">Research shortlist only. Returns compare each stock with SPY and exclude the most recent 21 sessions. ${esc(note?.detail)}</p>`;
+      <p class="small muted">Research shortlist only. Returns compare each stock with SPY and exclude the most recent 21 sessions. ${esc(note?.detail)}</p>
+      <p class="small">Annual SEC statements matched for ${cards.length-gaps.length} of ${cards.length} stocks at decision time.${gaps.length ? " Missing for " + esc(gaps.join(", ")) + "." : ""}</p>`;
   }
   const decided = {};
   for (const e of r?.decisions || []) decided[e.symbol] = e.kind;
-  const cards = r?.cards || [];
   $("cards").innerHTML = cards.length ? cards.map((c) => {
     const heads = (c.headlines || []).map((h) => `<li><span class="badge ${["noise", "unrelated"].includes(h.label) ? "" : h.label === "bad_news" ? "hot" : "buy"}">${esc(h.label || "unlabelled")}${h.label ? " " + h.buzz : ""}</span> ${h.tone ? `<span class="badge tone ${esc(h.tone)}" title="FinBERT tone, -1 to +1">${esc(h.tone)} ${(h.tone_score >= 0 ? "+" : "") + Number(h.tone_score).toFixed(2)}</span> ` : ""}${h.link ? `<a href="${esc(h.link)}" rel="noopener">${esc(h.title)}</a>` : esc(h.title)} <span class="muted">${h.published > 0 ? "Published " + esc(new Date(h.published * 1000).toISOString().slice(0, 10)) : "Publication date unknown"} · first seen ${esc(h.day)}</span></li>`).join("");
     const verdict = decided[c.symbol];
@@ -182,8 +184,9 @@ function desk(d) {
       <div class="head"><div class="line"><b class="mono" style="font-size:1.1rem">${esc(c.symbol)}</b><span>${esc(c.name)}</span>${c.holding ? '<span class="badge keep">held</span>' : '<span class="badge">candidate</span>'}${verdict ? `<span class="badge ${verdict.toLowerCase()}">${verdict.replace("_", " ")}</span>` : ""}</div><span class="label">${esc(sectorName(c.sector))}</span></div>
       <p class="small mono">${esc(factsLine(c.facts))}</p>
       ${signal ? `<p class="small">Lagged excess over SPY · 12 months ${pct(100*signal.excess_12_1)} · 6 months ${pct(100*signal.excess_6_1)} · Annualized volatility ${(100*signal.volatility).toFixed(1)}% · vs 200-day average ${pct(100*signal.above_200)}${peers.length ? " · Correlation above 0.75 with " + esc(peers.join(", ")) : ""}</p>` : ""}
-      ${quarter ? `<p class="small">Quarter ended ${esc(quarter.period)} · Filed ${esc(quarter.filed)} · Sales ${usd(quarter.revenue_usd)} · Year-over-year change ${pct(quarter.revenue_growth_yoy_pct)} · Net income ${usd(quarter.net_income_usd)}</p>` : ""}
-      ${forecast ? `<div class="forecast"><span class="label">Five sessions · uncalibrated estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)} <i>Invalidated by ${esc(forecast.invalidation)}</i></p><p class="muted">${annual ? `<a href="https://www.sec.gov/edgar/browse/?CIK=${annual.cik}" rel="noopener">SEC financials</a> · Year ended ${esc(annual.period)} · Sales ${usd(annual.revenue_usd)} · Net income ${usd(annual.net_income_usd)} · Operating cash ${usd(annual.operating_cash_usd)}` : "No qualifying annual statement available."}</p></div>` : ""}
+      <p class="small muted">${annual ? `<a href="https://www.sec.gov/edgar/browse/?CIK=${encodeURIComponent(annual.cik)}" rel="noopener">SEC financials</a> · Year ended ${esc(annual.period)} · Filed ${esc(annual.filed)} · Sales${annual.used_tax_inclusive_revenue ? " including assessed tax" : ""} ${usd(annual.revenue_usd)} · Net income ${usd(annual.net_income_usd)} · Operating cash ${usd(annual.operating_cash_usd)}` : esc(r.research?.unavailable?.[c.symbol] || "No qualifying annual statement available.")}</p>
+      ${quarter ? `<p class="small">Quarter ended ${esc(quarter.period)} · Filed ${esc(quarter.filed)} · Sales${quarter.used_tax_inclusive_revenue ? " including assessed tax" : ""} ${usd(quarter.revenue_usd)} · Year-over-year change ${pct(quarter.revenue_growth_yoy_pct)} · Net income ${usd(quarter.net_income_usd)}</p>` : ""}
+      ${forecast ? `<div class="forecast"><span class="label">Five sessions · uncalibrated estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)} <i>Invalidated by ${esc(forecast.invalidation)}</i></p></div>` : ""}
       ${c.sector_tape || r.tapes?.[c.sector] ? `<details><summary>Recorded sector sample</summary><p class="small muted">${esc(c.sector_tape || r.tapes[c.sector])}</p></details>` : ""}
       ${heads ? `<ul class="heads">${heads}</ul>` : '<p class="small muted">No headlines found.</p>'}
       ${c.holding?.entry_evidence ? `<p class="small"><b>Entry evidence (historical context):</b> ${esc(c.holding.entry_evidence.title)}</p>` : ""}
