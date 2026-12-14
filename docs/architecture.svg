@@ -19,8 +19,8 @@
 </g>
 <g font-size="14" font-weight="bold" letter-spacing="1.5" fill="#455365"><text x="52" y="101">01 / EVIDENCE</text><text x="337" y="101">02 / RESEARCH</text><text x="677" y="101">03 / PORTFOLIO</text><text x="677" y="227">04 / EXECUTION</text></g>
 <g font-size="21" font-weight="bold"><text x="52" y="136">Company files</text><text x="337" y="136">Six research roles</text><text x="677" y="131">Manager + reviewer</text></g>
-<g font-size="17"><text x="52" y="173">Price and volume</text><text x="52" y="201">SEC annual filings</text><text x="52" y="229">News and attention</text><text x="52" y="257">Positions and cash</text>
+<g font-size="17"><text x="52" y="173">Lagged trend and risk</text><text x="52" y="201">Annual + quarterly SEC</text><text x="52" y="229">News and attention</text><text x="52" y="257">Positions and cash</text>
 <text x="337" y="173">Scout + strategist</text><text x="337" y="201">Headline classifier</text><text x="337" y="229">Analyst + skeptic</text><text x="337" y="257">Fundamental researcher</text>
-<text x="677" y="154">Targets across all stocks</text><text x="677" y="252">Rust checks limits and cash</text><text x="677" y="274">09:35 sells · 09:45 buys</text>
-<text x="54" y="355" fill="#ffe14d" font-weight="bold">05 / MEASURE</text><text x="219" y="355" fill="white">Ledger, next-session targets and five-session results against SPY</text>
+<text x="677" y="154">Targets across all stocks</text><text x="677" y="252">Rust checks limits and cash</text><text x="677" y="274">6:35 sells · 6:45 buys PT</text>
+<text x="54" y="355" fill="#ffe14d" font-weight="bold">05 / MEASURE</text><text x="219" y="355" fill="white">Closing values, next-session targets and five-session returns vs SPY</text>
 </g></g></svg>

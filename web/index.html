@@ -34,13 +34,14 @@
   <section class="view" id="view-today">
     <div class="hero">
       <h1>Nemotron 3 Ultra runs a <span class="mark">$1,000</span> paper account.</h1>
-      <p>Eight agents research individual US stocks and propose a portfolio after the close. Compare current holdings with the next session’s targets and inspect the evidence behind each trade.</p>
+      <p>Eight agent roles research individual US stocks and propose a portfolio after the close. Compare current holdings with the next session’s targets and inspect the evidence behind each trade.</p>
     </div>
     <div class="stats" id="stats"></div>
     <div class="card">
-      <div class="head"><h2>Equity</h2><div class="legend"><span><i class="sw"></i>Account</span><span><i class="sw spy"></i>SPY yardstick (never held)</span></div></div>
+      <div class="head"><h2>Equity</h2><div class="legend"><span><i class="sw"></i>Account</span><span><i class="sw spy"></i>SPY price (never held)</span></div></div>
       <svg id="chart" viewBox="0 0 900 260" role="img" aria-label="Account equity over time"></svg>
     </div>
+    <section class="card" id="forward" hidden></section>
     <section id="allocation" class="card" hidden>
       <div class="head"><h2>Proposed portfolio</h2><span class="label" id="plan-day"></span></div>
       <div id="mix"></div>
@@ -68,6 +69,7 @@
 
   <section class="view" id="view-desk" hidden>
     <div class="card"><h2>Stock research</h2><p class="small muted" style="margin-top:6px">The analyst gives a case for each stock, and the skeptic checks it against the evidence. Headline labels and arguments are model outputs.</p></div>
+    <div class="card" id="screen" hidden></div>
     <div class="card" id="overnight" hidden></div>
     <div id="cards"></div>
   </section>
@@ -106,6 +108,15 @@
       <div class="card"><h2>The agents</h2><div class="scroll" id="agents" style="margin-top:10px"></div></div>
       <div class="card"><h2>Rules no model can change</h2><ul class="list small" id="rules" style="margin-top:6px"></ul></div>
     </div>
+    <section class="card">
+      <div class="head"><h2>Did the stock screen beat SPY?</h2><span class="label">Monthly simulation · annualized returns</span></div>
+      <p class="small">The screen trailed SPY over the full test and lost more in its worst drawdown. It led in 41 of 93 overlapping one-year periods. These returns measure a mechanical stock selection rule. The agent portfolio has a separate record.</p>
+      <div class="scroll"><table><thead><tr><th>Period</th><th class="num">Screen</th><th class="num">Higher costs</th><th class="num">SPY reinvested</th></tr></thead>
+        <tbody><tr><td>2018–2022</td><td class="num">3.64%</td><td class="num">1.27%</td><td class="num">9.21%</td></tr>
+        <tr><td>Jan 2023–Aug 2026</td><td class="num">28.74%</td><td class="num">26.04%</td><td class="num">22.32%</td></tr>
+        <tr><td><b>Continuous</b></td><td class="num"><b>13.42%</b></td><td class="num">10.93%</td><td class="num"><b>14.65%</b></td></tr></tbody></table></div>
+      <p class="small muted">The screen kept qualifying incumbents and charged 0.20% per trade, or 0.50% under higher costs. The worst continuous drawdowns were 46.51% for the screen and 33.70% for SPY. Missing histories for 117 stocks and changes made after seeing results limit the test. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/RESEARCH.md">Review assumptions and uncertainty</a></p>
+    </section>
     <div class="card"><h2>Data sources</h2><ul class="list small" id="sources" style="margin-top:6px"></ul></div>
     <div class="card"><h2>Models and scheduling</h2><p class="small" style="margin-top:8px">NVIDIA Nemotron 3 Ultra 550B handles eight agent roles. Failed hosted questions go to local Qwen3.5 9B. GitHub Actions runs after the US close, with catch-up triggers and a watchdog for missed sessions. Scheduling delays and provider outages can interrupt a run.</p></div>
     <div class="card"><h2>Project notes</h2><p class="small" style="margin-top:8px">The <a href="https://github.com/mansoor-mamnoon/paper-trader#readme">README</a> covers setup and operation. Detailed reviews are in <a href="https://github.com/mansoor-mamnoon/paper-trader/tree/main/docs">the project records</a>. No broker is connected. Free feeds can miss news, and models can make mistakes. Nothing here is investment advice.</p></div>
