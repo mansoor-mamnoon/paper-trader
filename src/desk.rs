@@ -238,7 +238,7 @@ fn session_tape(
     let date = chrono::DateTime::from_timestamp(session as i64, 0)
         .map_or_else(|| "unknown".into(), |at| at.format("%Y-%m-%d").to_string());
     format!(
-        "Verified {date} bars for {} of {} eligible stocks (buzz-selected sample, not whole-sector breadth): {}",
+        "Verified {date} bars for {} of {} eligible stocks (partial sample, not whole-sector breadth): {}",
         verified.len(),
         members.len(),
         tape(&verified.iter().collect::<Vec<_>>())
@@ -695,13 +695,24 @@ pub fn run_with_snapshot(
     wanted.extend(crate::outcomes::due(store, &day)?);
     wanted.insert("SPY".into());
     let lap = Lap::quiet("data: daily bars");
-    let (mut quotes, quote_errors) = feed.histories(&wanted);
-    report.metrics.stages.push(lap.end());
-    if feed.wall_clock().is_some() && feed.whole_book() {
-        for q in quotes.values_mut() {
-            q.bars.retain(|b| market::day_of(b.at) <= day);
-            q.actions.retain(|a| a.date <= at);
+    // The late focus and sector lookups must obey the same cutoff as the
+    // initial batch, including if research crosses into a new session.
+    let measure = feed.wall_clock().is_some() && feed.whole_book();
+    let cutoff: chrono::NaiveDate = day.parse()?;
+    let fetch_prices = |symbols: &BTreeSet<String>| {
+        let (mut prices, errors) = feed.histories(symbols);
+        if measure {
+            for q in prices.values_mut() {
+                q.bars.retain(|b| crate::execution::date(b.at) <= cutoff);
+                q.actions
+                    .retain(|a| a.date <= at && crate::execution::date(a.date) <= cutoff);
+            }
         }
+        (prices, errors)
+    };
+    let (mut quotes, quote_errors) = fetch_prices(&wanted);
+    report.metrics.stages.push(lap.end());
+    if measure {
         anyhow::ensure!(
             quotes
                 .get("SPY")
@@ -729,7 +740,6 @@ pub fn run_with_snapshot(
     let windows = feed.windows(&state);
     let score_prices = feed.scoring_entries(store, &day)?;
     let settlement = store.begin_settlement(&state)?;
-    let measure = feed.wall_clock().is_some() && feed.whole_book();
     if measure {
         crate::forward::anchor(store, &state)?;
         crate::outcomes::freeze_previous(store, &day)?;
@@ -982,7 +992,7 @@ pub fn run_with_snapshot(
         .filter(|s| !quotes.contains_key(s))
         .collect();
     if !missing.is_empty() {
-        quotes.extend(feed.histories(&missing).0);
+        quotes.extend(fetch_prices(&missing).0);
     }
     focus_pool.retain(|b| quotes.get(&b.listing.symbol).is_some_and(Quote::is_stock));
     buzz::refine(&mut focus_pool, &quotes);
@@ -1032,7 +1042,7 @@ pub fn run_with_snapshot(
             .filter(|s| !quotes.contains_key(s))
             .collect();
         if !need.is_empty() {
-            quotes.extend(feed.histories(&need).0);
+            quotes.extend(fetch_prices(&need).0);
         }
         candidates.extend(
             extra
