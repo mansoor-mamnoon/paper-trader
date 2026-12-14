@@ -2549,7 +2549,15 @@ mod tests {
                     json!({"choices": rows.iter().map(|s|json!({"symbol":s,"sleeve":"momentum","desired_bps":834,"reason":"Momentum","replaces":""})).collect::<Vec<_>>(),"note":"Diversified"}),
                 )
             }
-            Agent::Reviewer => Ok(json!({"blocks":[],"reason":"Confirmed portfolio"})),
+            Agent::Reviewer if subject == "holds" => Ok(json!({"reason":"No changes"})),
+            Agent::Reviewer => {
+                let mut answer = json!({});
+                for name in schema["required"].as_array().unwrap() {
+                    answer[name.as_str().unwrap()] =
+                        json!({"approve":true,"reason":"Confirmed trade"});
+                }
+                Ok(answer)
+            }
             _ => brain().ask(role, subject, "", user, schema),
         });
         let friday = crate::execution::date(AT);
