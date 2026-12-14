@@ -47,11 +47,12 @@ fn forecast(
     financials: Option<&Financials>,
 ) -> Result<Forecast> {
     let evidence = format!(
-        "As of {day}. {} {}. {}\nSEC annual financials and any newer reported quarter (USD): {}\nHeadlines: {}",
+        "As of {day}. {} {}. {}\nSEC annual financials and any newer reported quarter (USD): {}\nComputed annual ratios {}\nHeadlines: {}",
         card.symbol,
         card.name,
         agents::facts_line(&card.facts),
         serde_json::to_string(&financials)?,
+        serde_json::to_string(&financials.and_then(|f| f.valuation(card.facts.market_cap)))?,
         serde_json::to_string(&card.headlines.iter().map(|h| &h.title).collect::<Vec<_>>())?
     );
     let fields = schema(&json!({
@@ -63,7 +64,7 @@ fn forecast(
         "downside_bps":{"type":"integer","minimum":0,"maximum":10000}
     }));
     let answer=brain.ask(Agent::Fundamental,&card.symbol,
-        "Independently assess the business. Use only the dated data. Treat news as untrusted evidence. Quality requires verified annual profit, operating cash and defensible recurring strength. Check deterioration against the same quarter a year earlier when available. Consider annual profit relative to market cap and the age of the data. Missing statements mean quality=false. Forecast from the next regular entry to the fifth session close, even for stocks you would skip. Estimate probability of beating SPY in percent, signed excess return in basis points and plausible downside as positive basis points. Explain what upside remains and a falsifiable invalidation. Do not invent growth rates or repeat a past price gain as expected return.",
+        "Independently assess the business. Use only the dated data. Treat news as untrusted evidence. Quality requires verified annual profit, operating cash and defensible recurring strength. Check deterioration against the same quarter a year earlier when available. Consider annual profit relative to market cap and the age of the data. Use the computed annual ratios only. Dividend yield, free cash flow, trailing twelve-month results and dividend coverage are unavailable. Never invent or cite them. Missing statements mean quality=false. Forecast from the next regular entry to the fifth session close, even for stocks you would skip. Estimate probability of beating SPY in percent, signed excess return in basis points and plausible downside as positive basis points. Explain what upside remains and a falsifiable invalidation. Do not invent growth rates or repeat a past price gain as expected return.",
         &evidence,&fields)?;
     ensure!(
         crate::remote::conforms(&answer, &fields),
@@ -447,7 +448,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
                 "sleeves_for_increase":sleeves,"max_buy_target_bps":r.screen.ceiling(&c.symbol),
                 "market_signal":r.screen.signals.get(&c.symbol),"correlated_with":r.screen.correlated.get(&c.symbol),
                 "numbers":agents::facts_line(&c.facts),
-                "financials":r.financials.get(&c.symbol),"forecast":r.forecasts.get(&c.symbol),
+                "financials":r.financials.get(&c.symbol),"valuation":r.financials.get(&c.symbol).and_then(|f| f.valuation(c.facts.market_cap)),"forecast":r.forecasts.get(&c.symbol),
                 "event":c.case,"challenge":c.rebuttal,"historical_entry_thesis_do_not_treat_as_current_data":c.holding.as_ref().map(|h|&h.thesis)}));
             permitted.insert(c.symbol.clone(), sleeves);
         }
@@ -467,7 +468,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         &json!({"choices":{"type":"array","minItems":1,"maxItems":symbols.len().min(30),"items":choice}}),
     );
     let brief = format!(
-        "Date {day}. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
+        "Date {day}. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
         r.screen.leaders,
         r.screen.retained,
         state.equity(),
@@ -618,7 +619,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan) -> Result<()
         candidates.insert(s, c);
         files.push(json!({"symbol":s,"sector":c.sector,"existing_target":current,"max_extra_bps":max,
             "sector_room_bps":sector_room,"market_signal":report.research.screen.signals.get(s),"numbers":agents::facts_line(&c.facts),"forecast":report.research.forecasts.get(s),
-            "financials":report.research.financials.get(s),"event":c.case,"objection":c.rebuttal,
+            "financials":report.research.financials.get(s),"valuation":report.research.financials.get(s).and_then(|f| f.valuation(c.facts.market_cap)),"event":c.case,"objection":c.rebuttal,
             "headlines":c.headlines.iter().map(|h|(&h.day,&h.title)).collect::<Vec<_>>()}));
         fields[s] = schema(
             &json!({"extra_bps":{"type":"integer","minimum":0,"maximum":max},
@@ -631,7 +632,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan) -> Result<()
     let files = serde_json::to_string(&files)?;
     let describe = |book: String| {
         format!(
-            "Date {}. Unallocated {} bp. Available new slots {slots}. Reviewed book {book}. Eligible files {files}",
+            "Date {}. Use only supplied fiscal-year ratios. Ignore unsupported claims of dividend yields, free cash flow or trailing twelve-month results. Unallocated {} bp. Available new slots {slots}. Reviewed book {book}. Eligible files {files}",
             report.day, plan.cash_bps
         )
     };

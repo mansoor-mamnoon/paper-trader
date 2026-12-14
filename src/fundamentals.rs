@@ -28,7 +28,26 @@ pub struct Financials {
     pub operating_cash_usd: f64,
     pub revenue_growth_pct: Option<f64>,
 }
+/// The denominator is the screener market cap known to that company file.
+/// These are ratios of annual reported values, with no extrapolated quarter.
+#[derive(Debug, Clone, Serialize)]
+pub struct Valuation {
+    pub fiscal_year_end: NaiveDate,
+    pub observed_market_cap_usd: f64,
+    pub annual_earnings_yield_pct: f64,
+    pub annual_operating_cash_to_market_cap_pct: f64,
+}
+
 impl Financials {
+    pub fn valuation(&self, cap: f64) -> Option<Valuation> {
+        (cap.is_finite() && cap > 0.).then(|| Valuation {
+            fiscal_year_end: self.period,
+            observed_market_cap_usd: cap,
+            annual_earnings_yield_pct: self.net_income_usd * 100. / cap,
+            annual_operating_cash_to_market_cap_pct: self.operating_cash_usd * 100. / cap,
+        })
+    }
+
     pub fn profitable(&self) -> bool {
         self.net_income_usd > 0. && self.operating_cash_usd > 0. && self.revenue_usd > 0.
     }
@@ -172,6 +191,10 @@ mod tests {
         let day = "2026-12-11".parse::<NaiveDate>().unwrap();
         let f = extract(&data, 12, day).unwrap();
         assert!(f.profitable());
+        assert!(f.valuation(0.).is_none());
+        let v = f.valuation(2000.).unwrap();
+        assert!((v.annual_earnings_yield_pct - 5.).abs() < 1e-9);
+        assert!((v.annual_operating_cash_to_market_cap_pct - 5.).abs() < 1e-9);
         assert_eq!(f.revenue_growth_pct, Some(25.));
         assert!(
             !extract(&data, 12, day.succ_opt().unwrap())
