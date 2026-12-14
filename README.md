@@ -117,4 +117,4 @@ For a research-only comparison, run the **Isolated portfolio replay** workflow. 
 
 ## Reading the record
 
-The [historical reviews](docs/) document earlier policies. The series spans several models, changes in valuation and execution rules, and reruns. An archived result cannot establish a profitable strategy. Model forecasts are uncalibrated. Use the [run log](https://github.com/mansoor-mamnoon/paper-trader/actions) to investigate missing or delayed updates.
+The [December 11 decision review](docs/DECISIONS-2026-12-11.md) traces the original ballot, vetoes, corrections and pending orders. The [historical reviews](docs/) document earlier policies. The series spans several models, changes in valuation and execution rules, and reruns. An archived result cannot establish a profitable strategy. Model forecasts are uncalibrated. Use the [run log](https://github.com/mansoor-mamnoon/paper-trader/actions) to investigate missing or delayed updates.
