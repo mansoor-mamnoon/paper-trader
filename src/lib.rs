@@ -27,6 +27,7 @@ pub mod models;
 pub mod news;
 pub mod outcomes;
 pub mod overnight;
+mod paired;
 pub mod parallel;
 pub mod portfolio;
 pub mod progress;

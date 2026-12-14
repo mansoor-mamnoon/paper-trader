@@ -189,7 +189,7 @@ pub fn preview(state: &State, report: &Report) -> Result<Value> {
         "flat price rehearsal did not reconcile"
     );
     Ok(
-        json!({"day":day,"target_turnover":report.research.plan.as_ref().unwrap().turnover(),"gross_before":gross,"nav_after":next.equity(),"traded":traded,"turnover":traded/gross,
+        json!({"day":day,"price_control":crate::paired::preview(state, report, &prices, at)?,"target_turnover":report.research.plan.as_ref().unwrap().turnover(),"gross_before":gross,"nav_after":next.equity(),"traded":traded,"turnover":traded/gross,
         "cost":gross-next.equity(),"cash":next.cash,"positions":next.positions.len(),"orders":state.pending.len(),
         "fills":fills.len(),"invested":1.-next.cash/next.equity(),"events":db.events(state.pending.len())?}),
     )
