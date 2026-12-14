@@ -327,7 +327,32 @@ function ops(d) {
   $("ops-events").innerHTML = problems.concat(events).join("") || '<li class="muted">None.</li>';
 }
 
+function paired(d) {
+  const box = $("paired");
+  const rows = d.outcomes?.paired || [];
+  const sim = d.flat_price_preview, control = sim?.price_control;
+  box.hidden = !control && !rows.length;
+  if (box.hidden) return;
+  const bp = v => v == null ? "—" : (v > 0 ? "+" : "") + (10000*v).toFixed(1);
+  const comparison = control ? [
+    ["Agents",sim.fills,usd(sim.traded),usd(sim.cost),usd(sim.cash)],
+    ["Price leaders",control.fills,usd(control.traded),usd(control.cost),usd(control.cash)]
+  ] : [];
+  const names = control ? Object.entries(control.targets_bps).filter(([,n]) => n > 0)
+    .map(([s,n]) => esc(s)+" "+(n/100).toFixed(2)+"%") : [];
+  box.innerHTML = `<div class="head"><h2>Did the agents add value?</h2><span class="label">Matched paper trades</span></div>
+    ${control ? `<p class="small">Rehearsal at unchanged prices for ${esc(sim.day)}. Both portfolios start with the same holdings and cash. Only the agents’ orders enter the paper account.</p>
+    <div class="scroll">${table(["Decision","Fills","Traded","Slippage","Cash left"],comparison)}</div>
+    <details><summary>Price rule · ${names.length} target stocks</summary><p class="small mono">${names.join(" · ") || "All cash"}</p></details>` : ""}
+    ${rows.length ? `<p class="small">Average difference after costs, in basis points. A positive final column favors the agents. 100 basis points equal one percentage point.</p>
+    <div class="scroll">${table(["Through","Scored","Agents vs hold","Price rule vs hold","Agents vs price rule"],
+      rows.map(x => [x.sessions === 1 ? "First close" : "Fifth close",x.scored+" / "+x.recorded,bp(x.desk_vs_hold),bp(x.screen_vs_hold),bp(x.desk_vs_screen)]))}</div>` :
+    '<p class="small">No paired results yet. The first comparison needs closing prices after the orders execute.</p>'}
+    <p class="small muted">The price rule spreads capital across the saved price leaders within exposure limits. Each comparison uses filled quantities and prices from both trading windows. Missing data can leave a pair unscored. Five-session windows overlap. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/PAIRED.md">Read the method</a></p>`;
+}
+
 function portfolio(d) {
+  paired(d);
   const research = d.latest?.research, p = research?.plan, o = d.outcomes;
   const f = d.forward;
   $("forward").hidden = !f;
