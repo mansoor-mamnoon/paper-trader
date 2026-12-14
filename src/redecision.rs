@@ -310,7 +310,10 @@ pub fn revote(store: &Store, brain: &dyn Brain, day: &str, cash_only: bool) -> R
                 .research
                 .financials
                 .values()
-                .all(|f| f.filed < execution::date(report.at)),
+                .all(|f| f.filed < execution::date(report.at)
+                    && f.newer_quarter
+                        .as_ref()
+                        .is_none_or(|q| q.filed < execution::date(report.at))),
         "a complete dated portfolio and forecasts are required"
     );
     let prior = store.calls(day)?;

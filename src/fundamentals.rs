@@ -1,4 +1,4 @@
-//! Annual SEC XBRL facts. Conservatively exclude filings on the cutoff date
+//! Annual and quarterly SEC XBRL facts. Conservatively exclude filings on the cutoff date
 //! because Company Facts supplies filing dates without acceptance times.
 use crate::{cash_mergers, http};
 use chrono::NaiveDate;
@@ -7,7 +7,19 @@ use serde_json::Value;
 use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Quarter {
+    pub period: NaiveDate,
+    pub filed: NaiveDate,
+    pub revenue_usd: f64,
+    pub net_income_usd: f64,
+    pub revenue_growth_yoy_pct: Option<f64>,
+    pub prior_year_net_income_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Financials {
+    #[serde(default)]
+    pub newer_quarter: Option<Quarter>,
     pub cik: u64,
     pub period: NaiveDate,
     pub filed: NaiveDate,
@@ -22,10 +34,10 @@ impl Financials {
     }
 }
 
-type Annual = BTreeMap<NaiveDate, (NaiveDate, f64)>;
+type Periods = BTreeMap<NaiveDate, (NaiveDate, f64)>;
 
-fn annual(v: &Value, tags: &[&str], day: NaiveDate) -> Annual {
-    let mut rows = Annual::new();
+fn periods(v: &Value, tags: &[&str], day: NaiveDate, quarterly: bool) -> Periods {
+    let mut rows = Periods::new();
     for tag in tags {
         for item in v["facts"]["us-gaap"][tag]["units"]["USD"]
             .as_array()
@@ -41,11 +53,13 @@ fn annual(v: &Value, tags: &[&str], day: NaiveDate) -> Annual {
             ) else {
                 continue;
             };
-            if filed >= day
-                || end > filed
-                || !matches!(item["form"].as_str(), Some("10-K" | "10-K/A"))
-                || !(350..=380).contains(&(end - start).num_days())
-            {
+            let length = (end - start).num_days();
+            let valid = match item["form"].as_str() {
+                Some("10-Q" | "10-Q/A") => quarterly && (75..=105).contains(&length),
+                Some("10-K" | "10-K/A") => !quarterly && (350..=380).contains(&length),
+                _ => false,
+            };
+            if filed >= day || end > filed || !valid {
                 continue;
             }
             if rows.get(&end).is_none_or(|(old, _)| filed > *old) {
@@ -60,17 +74,20 @@ fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
     if data["cik"].as_u64() != Some(cik) {
         return None;
     }
-    let sales = annual(
+    let sales_tags = &[
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "Revenues",
+        "SalesRevenueNet",
+    ];
+    let income_tags = &["NetIncomeLoss", "ProfitLoss"];
+    let sales = periods(data, sales_tags, day, false);
+    let earnings = periods(data, income_tags, day, false);
+    let cash = periods(
         data,
-        &[
-            "RevenueFromContractWithCustomerExcludingAssessedTax",
-            "Revenues",
-            "SalesRevenueNet",
-        ],
+        &["NetCashProvidedByUsedInOperatingActivities"],
         day,
+        false,
     );
-    let earnings = annual(data, &["NetIncomeLoss", "ProfitLoss"], day);
-    let cash = annual(data, &["NetCashProvidedByUsedInOperatingActivities"], day);
     let (&period, &(filed, revenue_usd)) = sales.last_key_value()?;
     if (day - period).num_days() > 550 {
         return None;
@@ -82,7 +99,33 @@ fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
         .next_back()
         .filter(|(end, (_, v))| *v > 0. && (350..=380).contains(&(period - **end).num_days()))
         .map(|(_, (_, v))| 100. * (revenue_usd / v - 1.));
+    let quarterly_sales = periods(data, sales_tags, day, true);
+    let quarterly_income = periods(data, income_tags, day, true);
+    let newer_quarter = quarterly_sales
+        .last_key_value()
+        .and_then(|(&end, &(filed, sales))| {
+            if end <= period || (day - end).num_days() > 200 || sales <= 0. {
+                return None;
+            }
+            let &(income_filed, income) = quarterly_income.get(&end)?;
+            let prior = quarterly_sales
+                .iter()
+                .rev()
+                .find(|(old, _)| (350..=380).contains(&(end - **old).num_days()));
+            Some(Quarter {
+                period: end,
+                filed: filed.max(income_filed),
+                revenue_usd: sales,
+                net_income_usd: income,
+                revenue_growth_yoy_pct: prior
+                    .filter(|(_, (_, v))| *v > 0.)
+                    .map(|(_, (_, v))| 100. * (sales / v - 1.)),
+                prior_year_net_income_usd: prior
+                    .and_then(|(old, _)| quarterly_income.get(old).map(|(_, v)| *v)),
+            })
+        });
     Some(Financials {
+        newer_quarter,
         cik,
         period,
         filed: filed.max(ef).max(cf),
@@ -135,6 +178,21 @@ mod tests {
                 .unwrap()
                 .profitable()
         );
+        for tag in ["Revenues", "NetIncomeLoss"] {
+            let entries = data["facts"]["us-gaap"][tag]["units"]["USD"]
+                .as_array_mut()
+                .unwrap();
+            entries.extend([
+                json!({"start":"2025-07-01","end":"2025-09-30","filed":"2025-11-10","form":"10-Q","val":40}),
+                json!({"start":"2026-07-01","end":"2026-09-30","filed":"2026-11-10","form":"10-Q","val":50}),
+                json!({"start":"2026-01-01","end":"2026-09-30","filed":"2026-11-11","form":"10-Q","val":150}),
+                json!({"start":"2026-07-01","end":"2026-09-30","filed":"2026-12-11","form":"10-Q/A","val":5}),
+            ]);
+        }
+        let q = extract(&data, 12, day).unwrap().newer_quarter.unwrap();
+        assert_eq!(q.revenue_growth_yoy_pct, Some(25.));
+        assert_eq!(q.prior_year_net_income_usd, Some(40.));
+        assert!((q.net_income_usd - 50.).abs() < 1e-9);
         data["facts"]["us-gaap"]["NetIncomeLoss"] = Value::Null;
         assert!(extract(&data, 12, day).is_none());
     }
