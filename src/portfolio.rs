@@ -37,6 +37,7 @@ pub struct Plan {
     pub constraints: Vec<String>,
     pub review: String,
     pub requested_bps: Option<u32>,
+    pub cash_reviewed: bool,
     pub omitted: Vec<String>,
     pub blocks: BTreeMap<String, String>,
 }
@@ -157,13 +158,32 @@ pub fn allocate(
             _ => "HOLD",
         }
         .into();
-        if keep[i] < t.current_bps.min(t.choice.desired_bps) {
-            t.choice.reason = format!(
-                "Required exposure cut to {} bp under stock and sector limits. {}",
-                keep[i], t.choice.reason
-            );
-        }
+        explain_cut(t);
     }
+    describe_capacity(&mut plan);
+    plan
+}
+
+pub fn explain_cut(t: &mut Target) {
+    // Do not repeat a previous pass's risk note copied by the model.
+    let mut text = t.choice.reason.as_str();
+    while let Some(suffix) = text.strip_prefix("Required exposure cut to ")
+        && let Some((number, rest)) = suffix.split_once(" bp under stock and sector limits. ")
+        && number.parse::<u32>().is_ok()
+    {
+        text = rest;
+    }
+    t.choice.reason = if t.target_bps < t.current_bps.min(t.choice.desired_bps) {
+        format!(
+            "Required exposure cut to {} bp under stock and sector limits. {text}",
+            t.target_bps
+        )
+    } else {
+        text.to_owned()
+    };
+}
+
+pub fn describe_capacity(plan: &mut Plan) {
     let n = plan.targets.iter().filter(|t| t.target_bps > 0).count();
     if n < MIN_NAMES {
         plan.constraints.push(format!("Only {n} funded names after evidence and exposure checks. Target {MIN_NAMES}–{MAX_NAMES}."));
@@ -174,7 +194,6 @@ pub fn allocate(
             plan.cash_bps
         ));
     }
-    plan
 }
 
 #[cfg(test)]
