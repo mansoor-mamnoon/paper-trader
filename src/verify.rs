@@ -113,6 +113,75 @@ pub fn check_targets(state: &State, r: &Report) -> Result<()> {
     Ok(())
 }
 
+/// Exercise the real cash and execution paths with signal-time prices only.
+/// The scratch store owns every simulated journal entry. Missing or stale
+/// marks suppress the preview rather than presenting a partial book as full.
+pub fn preview(state: &State, report: &Report) -> Result<Value> {
+    use crate::execution::{self, Prices, Window};
+    if report.research.plan.is_none() || state.pending.is_empty() {
+        return Ok(Value::Null);
+    }
+    check_targets(state, report)?;
+    let day = crate::calendar::next(report.day.parse()?);
+    let at = execution::timestamp(day, 55) as f64;
+    let whole = std::env::var("PAPER_TRADER_WHOLE_ONLY").unwrap_or_default();
+    let mut prices = Prices::new();
+    for c in &report.cards {
+        if c.facts.session_dates.first() != Some(&report.day) || c.facts.price <= 0. {
+            continue;
+        }
+        prices.insert(
+            c.symbol.clone(),
+            Window {
+                buy: Some(c.facts.price),
+                sell: Some(c.facts.price),
+                whole_only: whole.split(',').any(|v| v.trim() == c.symbol),
+            },
+        );
+    }
+    if state
+        .positions
+        .keys()
+        .chain(state.pending.keys())
+        .any(|s| !prices.contains_key(s))
+    {
+        return Ok(Value::Null);
+    }
+    let gross = state.cash
+        + state
+            .positions
+            .iter()
+            .map(|(s, p)| p.quantity * prices[s].buy.unwrap())
+            .sum::<f64>();
+    if gross <= 0. {
+        return Ok(Value::Null);
+    }
+    let db = Store::open(":memory:")?;
+    db.put_report(&report.day, report.at, &serde_json::to_string(report)?)?;
+    let mut next = state.clone();
+    ensure!(
+        crate::desk::validate_pending(&db, &mut next, at)?.is_empty(),
+        "unsupported pending entry in rehearsal"
+    );
+    execution::execute(&db, &mut next, &prices, at)?;
+    let fills = db.fills(db.fill_count()?)?;
+    let traded: f64 = fills
+        .iter()
+        .map(|f| f.quantity * prices[&f.symbol].buy.unwrap())
+        .sum();
+    ensure!(
+        next.pending.is_empty()
+            && next.cash >= -1e-8
+            && (gross - next.equity() - traded * execution::SLIPPAGE).abs() < 1e-6,
+        "flat price rehearsal did not reconcile"
+    );
+    Ok(
+        json!({"day":day,"gross_before":gross,"nav_after":next.equity(),"traded":traded,"turnover":traded/gross,
+        "cost":gross-next.equity(),"cash":next.cash,"positions":next.positions.len(),"orders":state.pending.len(),
+        "fills":fills.len(),"invested":1.-next.cash/next.equity(),"events":db.events(state.pending.len())?}),
+    )
+}
+
 pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> Result<Value> {
     let db = read(path)?;
     let state = db.load()?;
@@ -215,7 +284,7 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
         );
     }
     Ok(
-        json!({"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
+        json!({"flat_price_preview":preview(&state,&r)?,"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
         "forecast_count":r.research.forecasts.len(),"problems":r.problems,"plan":r.research.plan}),
     )
 }

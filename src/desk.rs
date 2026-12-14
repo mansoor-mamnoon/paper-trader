@@ -2566,6 +2566,11 @@ mod tests {
         let mut untrusted = db.load().unwrap();
         untrusted.pending.values_mut().next().unwrap().target_bps = Some(2000);
         assert!(crate::verify::check_targets(&untrusted, &report).is_err());
+        let before = db.load().unwrap();
+        let rehearsal = crate::verify::preview(&before, &report).unwrap();
+        assert_eq!(rehearsal["fills"], 12);
+        assert!(rehearsal["cost"].as_f64().unwrap() > 1.9);
+        assert_eq!(before, db.load().unwrap());
         assert_eq!(report.research.plan.unwrap().cash_bps, 0);
         assert_eq!(db.load().unwrap().pending.len(), 12);
         assert_eq!(db.fill_count().unwrap(), 0);
