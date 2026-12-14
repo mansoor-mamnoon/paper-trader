@@ -6,6 +6,10 @@ on:
         description: Run even if the desk already processed the latest session
         type: boolean
         default: false
+      cash_only:
+        description: With repeat_day, review unused cash once and keep prior approvals and vetoes
+        type: boolean
+        default: false
       revote:
         description: With repeat_day, keep forecasts and repeat only the manager and reviewer
         type: boolean
@@ -84,9 +88,11 @@ jobs:
           PAPER_TRADER_WORKERS: ${{ vars.PAPER_TRADER_WORKERS }}
           PAPER_TRADER_API_TIMEOUT_SECONDS: ${{ vars.PAPER_TRADER_API_TIMEOUT_SECONDS }}
           FORCE_RERUN: ${{ inputs.force }}
+          CASH_ONLY: ${{ inputs.cash_only }}
           REVOTE: ${{ inputs.revote }}
           REPEAT_DAY: ${{ inputs.repeat_day }}
         run: |
+          if [ "$CASH_ONLY" = true ]; then REVOTE=true; fi
           if [ "$REVOTE" = true ] && [ -z "$REPEAT_DAY" ]; then echo "revote requires repeat_day"; exit 1; fi
           args=(run --db account/account.sqlite --output account/site --minutes 0)
           if [ "$FORCE_RERUN" = true ]; then args+=(--force); fi
@@ -94,6 +100,7 @@ jobs:
             cp account/account.sqlite "$RUNNER_TEMP/repeat.sqlite"
             options=()
             if [ "$REVOTE" = true ]; then options+=(--revote); fi
+            if [ "$CASH_ONLY" = true ]; then options+=(--cash-only); fi
             ./target/release/paper-trader redecide "${options[@]}" --day "$REPEAT_DAY" --db "$RUNNER_TEMP/repeat.sqlite" --output "$RUNNER_TEMP/repeat-site"
             ./target/release/paper-trader verify --db "$RUNNER_TEMP/repeat.sqlite" --day "$REPEAT_DAY" --previous account/account.sqlite > "account/archive/rerun-${GITHUB_RUN_ID}/verification.json"
             for table in fills equity trades; do

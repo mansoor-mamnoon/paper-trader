@@ -152,6 +152,36 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
                     && r.research.financials == original.research.financials,
                 "saved research changed during the vote"
             );
+            if r.research.cash_only {
+                let prior_plan = original.research.plan.context("missing prior plan")?;
+                let plan = r.research.plan.as_ref().unwrap();
+                ensure!(
+                    plan.blocks == prior_plan.blocks
+                        && plan.cash_bps <= prior_plan.cash_bps
+                        && plan.cash_reviewed,
+                    "changed vetoes or increased cash"
+                );
+                for previous in &prior_plan.targets {
+                    let current = plan
+                        .targets
+                        .iter()
+                        .find(|t| t.choice.symbol == previous.choice.symbol)
+                        .context("missing previous target")?;
+                    ensure!(
+                        current.target_bps >= previous.target_bps
+                            && (previous.target_bps >= previous.current_bps
+                                || previous.target_bps == current.target_bps),
+                        "cash pass altered previous sell or reduced target"
+                    );
+                }
+                let prior_calls = prior.calls(&day)?;
+                ensure!(
+                    calls.len() >= prior_calls.len()
+                        && serde_json::to_value(&calls[..prior_calls.len()])?
+                            == serde_json::to_value(&prior_calls)?,
+                    "prior transcripts changed"
+                );
+            }
             let research = |list: Vec<crate::llm::Call>| {
                 list.into_iter()
                     .filter(|c| c.agent != "manager" && c.agent != "reviewer")

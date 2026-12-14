@@ -155,7 +155,7 @@ fn snapshot(store: &Store, day: &str) -> Result<Report> {
 /// Repeat the last two roles with the original forecasts and issuer evidence.
 /// The archive keeps the original ballot. Only new manager and reviewer calls
 /// count towards this run's timings.
-pub fn revote(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
+pub fn revote(store: &Store, brain: &dyn Brain, day: &str, cash_only: bool) -> Result<Report> {
     let started = Instant::now();
     let mut report = saved(store, day)?;
     let mut state = store.load()?;
@@ -188,7 +188,20 @@ pub fn revote(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
         "missing prior transcripts"
     );
     report.research.replay = true;
-    report.research.plan = None;
+    report.research.cash_only = cash_only;
+    if cash_only {
+        crate::verify::check_targets(&state, &report)?;
+        ensure!(
+            report
+                .research
+                .plan
+                .as_ref()
+                .is_some_and(|p| p.cash_bps >= 10 && !p.cash_reviewed)
+                && prior.iter().all(|c| c.subject != "cash"),
+            "no unreviewed residual cash"
+        );
+    }
+    let prior_plan = report.research.plan.take();
     report.decisions.clear();
     report.note.clear();
     report.metrics = Metrics {
@@ -201,7 +214,16 @@ pub fn revote(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
         report.models.insert(a.name().into(), brain.model_name(a));
     }
     let stage = Lap::start("review saved forecasts and correct portfolio targets");
-    committee::vote(brain, &mut state, &mut report)?;
+    if cash_only {
+        committee::complete(
+            brain,
+            &mut state,
+            &mut report,
+            prior_plan.context("no prior ballot")?,
+        )?;
+    } else {
+        committee::vote(brain, &mut state, &mut report)?;
+    }
     report.metrics.stages.push(stage.end());
     ensure!(
         store.load()? == before && store::now() < deadline,

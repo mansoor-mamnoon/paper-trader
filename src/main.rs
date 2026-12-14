@@ -39,6 +39,9 @@ enum Cli {
         /// Use saved issuer research and forecasts. Repeat the manager and reviewer only.
         #[arg(long)]
         revote: bool,
+        /// Preserve the whole ballot and only review its unallocated cash once.
+        #[arg(long, requires = "revote")]
+        cash_only: bool,
     },
     /// Audit the latest target book and optionally compare a pre-rerun database
     Verify {
@@ -115,12 +118,13 @@ fn main() -> Result<()> {
             output,
             day,
             revote,
+            cash_only,
         } => {
             progress::enable(std::time::Duration::from_secs(60));
             let store = Store::open(&db)?;
             let brain = LocalBrain::from_env()?;
             let report = if revote {
-                paper_trader::redecision::revote(&store, &brain, &day)?
+                paper_trader::redecision::revote(&store, &brain, &day, cash_only)?
             } else {
                 paper_trader::redecision::run(&store, &brain, &day)?
             };
