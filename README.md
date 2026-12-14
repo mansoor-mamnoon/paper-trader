@@ -20,6 +20,12 @@ The [account branch](https://github.com/mansoor-mamnoon/paper-trader/tree/accoun
 
 Light bars show held weights. Dark bars show the reviewed plan for the next regular session. Orders can expire or fill for less than the proposed change.
 
+## Does it beat the benchmark?
+
+**No reliable edge has been demonstrated.** In a [monthly screen test](docs/RESEARCH.md) from January 2018 through August 2026, keeping strong incumbents earned 13.42% annualized after simulated costs. SPY with reinvested dividends earned 14.65%. The screen lost 46.51% from peak to trough versus 33.70% for SPY. It led in only 41 of 93 overlapping one-year windows.
+
+The screen did better in the later period. Both periods are published, including a higher-cost simulation. The historical data omit 117 of 695 symbols, and the retention rule was added after seeing initial results. The agent portfolio must earn its own record prospectively. A positive model forecast is an uncalibrated opinion.
+
 ## How the desk works
 
 ![Company evidence, eight agents, exposure checks, execution and outcome measurement](docs/architecture.svg)

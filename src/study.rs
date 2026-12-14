@@ -88,6 +88,7 @@ pub fn run(root: &Path, fetch: bool) -> Result<Value> {
     for (name, from, to) in [
         ("development", "2018-01-01", "2022-12-31"),
         ("chronological check", "2023-01-01", "2026-08-31"),
+        ("continuous", "2018-01-01", "2026-08-31"),
     ] {
         panels.push(panel(&tape, &roster, name, from.parse()?, to.parse()?)?);
     }
@@ -204,6 +205,45 @@ impl Book {
     }
 }
 
+/// Resample the same months on both sides. Six consecutive observations
+/// retain some short-run dependence. No independence claim for rolling windows.
+fn sensitivity(months: &[(f64, f64)], years: f64) -> Value {
+    let mut previous = (1., 1.);
+    let logs = months
+        .iter()
+        .map(|&(a, b)| {
+            let pair = ((a / previous.0).ln(), (b / previous.1).ln());
+            previous = (a, b);
+            pair
+        })
+        .collect::<Vec<_>>();
+    let wins = logs
+        .windows(12)
+        .filter(|window| window.iter().map(|(a, b)| a - b).sum::<f64>() > 0.)
+        .count();
+    let mut seed = 0x31c9_eee1_5540_46a7u64;
+    let n = logs.len();
+    let mut samples = Vec::with_capacity(5000);
+    for _ in 0..5000 {
+        let (mut screen, mut index) = (0., 0.);
+        for offset in (0..n).step_by(6) {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let start = (seed % n as u64) as usize;
+            for i in 0..6.min(n - offset) {
+                let (x, y) = logs[(start + i) % n];
+                screen += x;
+                index += y;
+            }
+        }
+        samples.push((screen / years).exp() - (index / years).exp());
+    }
+    samples.sort_by(f64::total_cmp);
+    json!({"rolling_12m_wins":wins,"rolling_12m_count":n.saturating_sub(11),
+        "resampled_cagr_difference":[samples[125],samples[4874]]})
+}
+
 fn panel(
     tape: &Tape,
     roster: &Membership,
@@ -212,8 +252,9 @@ fn panel(
     to: NaiveDate,
 ) -> Result<Value> {
     let spy = &tape["SPY"];
-    let mut books: [Book; 6] = std::array::from_fn(|_| Book::start());
+    let mut books: [Book; 7] = std::array::from_fn(|_| Book::start());
     let (mut decisions, mut available, mut universe, mut funded) = (0, 0, 0, 0);
+    let mut months = BTreeMap::new();
     let mut days = 0;
     for pair in spy
         .windows(2)
@@ -265,6 +306,23 @@ fn panel(
         );
         books[4].step(tape, next, rebalance.then_some(&buffered), 0.002, 12);
         books[5].step(tape, next, rebalance.then_some(&buffered), 0.005, 12);
+        books[6].step(
+            tape,
+            next,
+            (days == 0).then_some(&["SPY".to_owned()]),
+            0.002,
+            1,
+        );
+        // Cash dividends credited by step are reinvested at that close.
+        let dividends = std::mem::take(&mut books[6].cash);
+        *books[6]
+            .shares
+            .get_mut("SPY")
+            .context("incomplete benchmark")? += dividends / pair[1].close;
+        months.insert(
+            (next.year(), next.month()),
+            (books[4].yearly[&next.year()], books[6].yearly[&next.year()]),
+        );
         days += 1;
     }
     ensure!(days > 0 && decisions > 0, "missing period");
@@ -272,6 +330,8 @@ fn panel(
     Ok(
         json!({"panel":name,"from":from,"to":to,"sessions":days,"decisions":decisions,
         "coverage":available as f64/universe as f64,"mean_names":funded as f64/f64::from(decisions),
+        "spy_reinvested":books[6].stats(years),
+        "buffer_vs_reinvested":sensitivity(&months.into_values().collect::<Vec<_>>(),years),
         "trend":books[0].stats(years),"stress":books[1].stats(years),"jump":books[2].stats(years),"spy":books[3].stats(years),"buffer":books[4].stats(years),"buffer_stress":books[5].stats(years)}),
     )
 }
@@ -279,6 +339,17 @@ fn panel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn matching_paths_have_no_measured_advantage() {
+        let pairs = (1..=24)
+            .map(|i| (f64::from(i), f64::from(i)))
+            .collect::<Vec<_>>();
+        let result = sensitivity(&pairs, 2.);
+        assert_eq!(result["rolling_12m_count"], 13);
+        assert_eq!(result["rolling_12m_wins"], 0);
+        assert_eq!(result["resampled_cagr_difference"], json!([0., 0.]));
+    }
+
     #[test]
     fn next_open_costs_and_ex_date_cash() {
         let a: NaiveDate = "2026-01-05".parse().unwrap();

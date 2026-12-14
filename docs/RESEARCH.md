@@ -27,3 +27,13 @@ Run `cargo run --release --locked -- study --cache /path/to/cache --fetch` once.
 ## Robustness checks
 
 Keep all existing rules and results. Run one continuous book through both periods, including positions carried into 2023. Compare the buffered screen with SPY with distributions reinvested at the ex-date close. Count wins across overlapping rolling 12-month periods. For a sensitivity check, resample paired monthly returns in six-month circular blocks, 5,000 times with a fixed seed. Report the middle 95% of differences in compound annual growth rates. These are retrospective diagnostics. They cannot correct selection bias, missing stocks or tuning on observed data.
+
+| Period | Buffered screen | Higher costs | SPY reinvested | Rolling years ahead |
+|---|---:|---:|---:|---:|
+| 2018–2022 | 3.64% | 1.27% | 9.21% | 8 of 49 |
+| Jan 2023–Aug 2026 | 28.74% | 26.04% | 22.32% | 24 of 33 |
+| Continuous | 13.42% | 10.93% | 14.65% | 41 of 93 |
+
+Returns are annualized, with one-way costs of 20 bp or 50 bp for the stock portfolios. The reinvested comparison uses the same 20 bp entry charge, followed by costless reinvestment at the ex-date close. Its maximum peak-to-trough loss was 33.70% over the continuous run, compared with 46.51% for the buffered screen. The unbuffered screen earned 11.18% and buying one-day winners earned 5.70% annualized.
+
+The full-period screen lagged the reinvested proxy by 1.23 percentage points annually. The central 95% of the block resamples ranged from a deficit of 11.48 percentage points to an advantage of 10.31 points. The later window alone also spans zero. These data do not establish a dependable advantage. The continuous book carries its actual holdings into January 2023, so its return cannot be reconstructed by multiplying the two independent periods.
