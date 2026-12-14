@@ -23,3 +23,7 @@ A turnover buffer can reduce forced sales of recent winners. Keep an existing na
 The buffer reduced later annual traded value from 12.55 to 7.07 times equity. Later annualized return was 28.74% at 20 bp and 26.04% at 50 bp. Earlier annualized return was 3.64% with a 46.51% drawdown. This is evidence to test lower turnover, with substantial regime risk. It is insufficient evidence of reliable outperformance.
 
 Run `cargo run --release --locked -- study --cache /path/to/cache --fetch` once. Omit `--fetch` to repeat offline. Keep the cache unchanged for replication. The provider revises histories and the ten-year window rolls forward. The original snapshot had 578 usable histories out of 695, excluding SPY. The 117 unavailable names are listed in the result file.
+
+## Robustness checks
+
+Keep all existing rules and results. Run one continuous book through both periods, including positions carried into 2023. Compare the buffered screen with SPY with distributions reinvested at the ex-date close. Count wins across overlapping rolling 12-month periods. For a sensitivity check, resample paired monthly returns in six-month circular blocks, 5,000 times with a fixed seed. Report the middle 95% of differences in compound annual growth rates. These are retrospective diagnostics. They cannot correct selection bias, missing stocks or tuning on observed data.
