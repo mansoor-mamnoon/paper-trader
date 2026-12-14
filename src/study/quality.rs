@@ -221,6 +221,7 @@ fn panel(
                 observations.len() > 250,
                 "insufficient matched prices on {day}"
             );
+            let mut included = std::collections::BTreeSet::new();
             let before = covered;
             let mut rows = BTreeMap::new();
             universe += names.len();
@@ -232,7 +233,9 @@ fn panel(
                         "post-cutoff filing for {s}"
                     );
                     covered += 1;
-                    if let Some(v) = factors(f, o) {
+                    if let Some(v) = factors(f, o)
+                        && included.insert(f.cik)
+                    {
                         rows.insert(s.clone(), v);
                     }
                 }
@@ -303,6 +306,7 @@ mod tests {
     fn newer_contraction_overrides_last_annual_growth() {
         use crate::fundamentals::Quarter;
         let mut f = Financials {
+            used_tax_inclusive_revenue: false,
             cik: 1,
             period: "2025-12-31".parse().unwrap(),
             filed: "2026-02-20".parse().unwrap(),
@@ -311,6 +315,7 @@ mod tests {
             operating_cash_usd: 20.,
             revenue_growth_pct: Some(12.),
             newer_quarter: Some(Quarter {
+                used_tax_inclusive_revenue: false,
                 period: "2026-03-31".parse().unwrap(),
                 filed: "2026-05-01".parse().unwrap(),
                 revenue_usd: 20.,

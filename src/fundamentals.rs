@@ -8,6 +8,8 @@ use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Quarter {
+    #[serde(default)]
+    pub used_tax_inclusive_revenue: bool,
     pub period: NaiveDate,
     pub filed: NaiveDate,
     pub revenue_usd: f64,
@@ -18,6 +20,8 @@ pub struct Quarter {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Financials {
+    #[serde(default)]
+    pub used_tax_inclusive_revenue: bool,
     #[serde(default)]
     pub newer_quarter: Option<Quarter>,
     pub cik: u64,
@@ -89,17 +93,37 @@ fn periods(v: &Value, tags: &[&str], day: NaiveDate, quarterly: bool) -> Periods
     rows
 }
 
+/// Keep the tax-inclusive concept on its own basis when measuring growth.
+fn sales(data: &Value, day: NaiveDate, quarterly: bool) -> (Periods, bool) {
+    let standard = periods(
+        data,
+        &[
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "Revenues",
+            "SalesRevenueNet",
+        ],
+        day,
+        quarterly,
+    );
+    let inclusive = periods(
+        data,
+        &["RevenueFromContractWithCustomerIncludingAssessedTax"],
+        day,
+        quarterly,
+    );
+    if inclusive.keys().next_back() > standard.keys().next_back() {
+        (inclusive, true)
+    } else {
+        (standard, false)
+    }
+}
+
 pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
     if data["cik"].as_u64() != Some(cik) {
         return None;
     }
-    let sales_tags = &[
-        "RevenueFromContractWithCustomerExcludingAssessedTax",
-        "Revenues",
-        "SalesRevenueNet",
-    ];
     let income_tags = &["NetIncomeLoss", "ProfitLoss"];
-    let sales = periods(data, sales_tags, day, false);
+    let (annual_sales, used_tax_inclusive_revenue) = sales(data, day, false);
     let earnings = periods(data, income_tags, day, false);
     let cash = periods(
         data,
@@ -107,18 +131,18 @@ pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financia
         day,
         false,
     );
-    let (&period, &(filed, revenue_usd)) = sales.last_key_value()?;
+    let (&period, &(filed, revenue_usd)) = annual_sales.last_key_value()?;
     if (day - period).num_days() > 550 {
         return None;
     }
     let &(ef, net_income_usd) = earnings.get(&period)?;
     let &(cf, operating_cash_usd) = cash.get(&period)?;
-    let revenue_growth_pct = sales
+    let revenue_growth_pct = annual_sales
         .range(..period)
         .next_back()
         .filter(|(end, (_, v))| *v > 0. && (350..=380).contains(&(period - **end).num_days()))
         .map(|(_, (_, v))| 100. * (revenue_usd / v - 1.));
-    let quarterly_sales = periods(data, sales_tags, day, true);
+    let (quarterly_sales, quarter_inclusive) = sales(data, day, true);
     let quarterly_income = periods(data, income_tags, day, true);
     let newer_quarter = quarterly_sales
         .last_key_value()
@@ -132,6 +156,7 @@ pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financia
                 .rev()
                 .find(|(old, _)| (350..=380).contains(&(end - **old).num_days()));
             Some(Quarter {
+                used_tax_inclusive_revenue: quarter_inclusive,
                 period: end,
                 filed: filed.max(income_filed),
                 revenue_usd: sales,
@@ -144,6 +169,7 @@ pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financia
             })
         });
     Some(Financials {
+        used_tax_inclusive_revenue,
         newer_quarter,
         cik,
         period,
@@ -180,6 +206,35 @@ pub fn research(symbols: &[String], cutoff: NaiveDate) -> BTreeMap<String, Finan
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn inclusive_revenue_requires_an_earlier_filing_and_a_comparable_prior_year() {
+        let old = json!({"start":"2024-01-01","end":"2024-12-31","filed":"2025-02-01","form":"10-K","val":50});
+        let new = json!({"start":"2025-01-01","end":"2025-12-31","filed":"2026-02-01","form":"10-K","val":100});
+        let tag = "RevenueFromContractWithCustomerIncludingAssessedTax";
+        let mut data = json!({"cik":1,"facts":{"us-gaap":{
+            "Revenues":{"units":{"USD":[old]}},(tag):{"units":{"USD":[new]}},
+            "NetIncomeLoss":{"units":{"USD":[new]}},"NetCashProvidedByUsedInOperatingActivities":{"units":{"USD":[new]}}
+        }}});
+        let day = "2026-02-01".parse::<NaiveDate>().unwrap();
+        assert!(extract(&data, 1, day).is_none());
+        let result = extract(&data, 1, day.succ_opt().unwrap()).unwrap();
+        assert!(result.used_tax_inclusive_revenue);
+        assert!(result.revenue_growth_pct.is_none());
+        data["facts"]["us-gaap"][tag]["units"]["USD"] = json!([old, new]);
+        assert_eq!(
+            extract(&data, 1, day.succ_opt().unwrap())
+                .unwrap()
+                .revenue_growth_pct,
+            Some(100.)
+        );
+        data["facts"]["us-gaap"]["Revenues"]["units"]["USD"] = json!([old, new]);
+        assert!(
+            !extract(&data, 1, day.succ_opt().unwrap())
+                .unwrap()
+                .used_tax_inclusive_revenue
+        );
+    }
+
     #[test]
     fn cutoff_and_matching_period() {
         let line = json!({"units":{"USD":[
