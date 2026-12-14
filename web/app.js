@@ -12,7 +12,7 @@ let DATA = null;
 let SECTOR_NAMES = {};
 const sectorName = (id) => SECTOR_NAMES[id] || id || "";
 let CARD_SECTOR = {};
-const sectorOf = (symbol, id) => sectorName(id || CARD_SECTOR[symbol]);
+const sectorOf = (symbol, id) => sectorName(CARD_SECTOR[symbol] || id);
 
 function tabs() {
   const buttons = [...document.querySelectorAll(".tabs button")];
@@ -80,7 +80,7 @@ function pending(d) {
     .sort((a, b) => a[1].side.localeCompare(b[1].side) * -1)
     .map(([s, o]) => {
       const share = o.target_bps != null ? ` · target ${(o.target_bps/100).toFixed(2)}%` : o.side === "BUY" && total ? ` · ${Math.round(((o.weight || 1) / total) * 100)}% of the cash` : "";
-      return `<li><div class="line"><span class="badge ${o.side.toLowerCase()}">${o.side}</span><b>${esc(s)}</b><span class="small muted">${esc(sectorOf(s, o.sector))}${share}${o.side === "SELL" && o.exit_checked ? " · fact-checked" : ""}</span></div><div class="small">${esc(o.reason)}</div></li>`;
+      return `<li><div class="line"><span class="badge ${o.side.toLowerCase()}">${o.side}</span><b>${esc(s)}</b><span class="small muted">${esc(sectorOf(s, o.sector))}${share}${o.target_bps != null ? " · portfolio review" : o.side === "SELL" && o.exit_checked ? " · fact-checked" : ""}</span></div><div class="small">${esc(o.reason)}</div></li>`;
     }).join("") + '</ul><p class="small muted" style="margin-top:8px">Target orders use 9:35 a.m. ET sale prices and 9:45 a.m. ET purchase prices. Missing data can prevent a fill.</p>';
 }
 
@@ -221,7 +221,9 @@ function how(d) {
     `Aim for ${r.min_positions ?? 10}–${r.max_positions} individual US stocks. SPY is only a benchmark.`,
     `Companies must be worth at least $${(r.min_market_cap / 1e9).toFixed(0)} billion, trade at $${r.min_price} or more and record $${(r.min_dollar_volume / 1e6).toFixed(0)} million in daily turnover.`,
     `Target limits are ${r.max_weight * 100}% per company and ${(r.max_sector ?? 0.30)*100}% per sector. Weights can drift after execution.`,
-    "Profitable companies with positive operating cash, sustained price momentum and verified news are three separate ways to qualify. The manager and reviewer examine the complete portfolio.",
+    "Quality, momentum and events are separate ways to qualify. Retained holdings can stay without qualifying for an increase.",
+    `An increase needs a forecast above SPY by more than ${Math.round(r.slippage * 20000)} basis points, the modeled round-trip cost. Forecasts can be wrong.`,
+    "The manager sets maximum weights. The reviewer sees the sized orders and can veto changes. Exposure limits can still require a sale.",
     `Target trades model zero online commission and ${(r.slippage * 100).toFixed(1)}% adverse slippage per side. Sale-funded shares are restricted until settlement.`,
     "If a holding stops quoting, the broker checks SEC exchange notices for a cash merger. A verified redemption credits cash for future decisions and appears in closed trades.",
     "Overnight observations inform research. Day orders use positive-volume regular-session bars, sales first.",
