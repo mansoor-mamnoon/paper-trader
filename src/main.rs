@@ -44,6 +44,9 @@ enum Cli {
         output: String,
         #[arg(long)]
         day: String,
+        /// Enforce the pending-order deadline for an account update.
+        #[arg(long)]
+        for_account: bool,
         /// Use saved issuer research and forecasts. Repeat the manager and reviewer only.
         #[arg(long)]
         revote: bool,
@@ -132,9 +135,13 @@ fn main() -> Result<()> {
             db,
             output,
             day,
+            for_account,
             revote,
             cash_only,
         } => {
+            if for_account {
+                paper_trader::redecision::check_window(&day)?;
+            }
             progress::enable(std::time::Duration::from_secs(60));
             let store = Store::open(&db)?;
             let brain = LocalBrain::from_env()?;
@@ -144,6 +151,9 @@ fn main() -> Result<()> {
                 paper_trader::redecision::run(&store, &brain, &day)?
             };
             let summary = site::export(&store, &output)?;
+            if for_account {
+                paper_trader::redecision::check_window(&day)?;
+            }
             println!(
                 "{}",
                 json!({"account":summary,"plan":report.research.plan,"problems":report.problems})

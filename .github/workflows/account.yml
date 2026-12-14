@@ -98,7 +98,7 @@ jobs:
           if [ "$FORCE_RERUN" = true ]; then args+=(--force); fi
           if [ -n "$REPEAT_DAY" ]; then
             cp account/account.sqlite "$RUNNER_TEMP/repeat.sqlite"
-            options=()
+            options=(--for-account)
             if [ "$REVOTE" = true ]; then options+=(--revote); fi
             if [ "$CASH_ONLY" = true ]; then options+=(--cash-only); fi
             ./target/release/paper-trader redecide "${options[@]}" --day "$REPEAT_DAY" --db "$RUNNER_TEMP/repeat.sqlite" --output "$RUNNER_TEMP/repeat-site"

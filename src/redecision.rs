@@ -1,5 +1,5 @@
 //! Repeat the latest evening decision from recorded company files and news.
-//! No order settlement, current listing, current attention, or weekend price requests.
+//! No order settlement, current listing, current attention, or post-cutoff observations.
 use crate::{
     agents::{self, Card, Facts, ScoutBrief},
     committee,
@@ -152,6 +152,141 @@ fn snapshot(store: &Store, day: &str) -> Result<Report> {
     Ok(report)
 }
 
+/// Reconstruct the candidate set without today's listing or attention feeds.
+/// Reports from before universe capture can supply only a biased subset.
+pub fn screened_snapshot(store: &Store, day: &str) -> Result<Report> {
+    let mut report = snapshot(store, day)?;
+    let held = store
+        .load()?
+        .positions
+        .into_keys()
+        .collect::<std::collections::BTreeSet<_>>();
+    let cutoff = day.parse()?;
+    let mut listings: BTreeMap<_, _> = store
+        .universe(day)?
+        .into_iter()
+        .map(|l| (l.symbol.clone(), l))
+        .collect();
+    let subset = listings.is_empty();
+    if subset {
+        for (d, body) in store.reports(60)? {
+            if d.as_str() > day {
+                continue;
+            }
+            let prior: Report = serde_json::from_str(&body)?;
+            for b in prior.buzz {
+                if prior.at <= report.at
+                    && b.session_at.is_some_and(|at| at <= report.at)
+                    && market::ineligible(&b.listing, &std::collections::BTreeSet::new()).is_none()
+                {
+                    listings
+                        .entry(b.listing.symbol.clone())
+                        .or_insert(b.listing);
+                }
+            }
+        }
+    }
+    let mut symbols = held.clone();
+    symbols.extend(listings.keys().cloned());
+    symbols.insert("SPY".into());
+    let (mut quotes, errors) = market::histories(&symbols);
+    if let Some(e) = errors.get("SPY") {
+        anyhow::bail!("benchmark history: {e}");
+    }
+    quotes.retain(|s, q| {
+        q.bars.retain(|b| execution::date(b.at) <= cutoff);
+        q.actions.retain(|a| a.date <= report.at);
+        s == "SPY"
+            || held.contains(s)
+            || q.last().is_some_and(|b| {
+                b.close >= crate::config::MIN_PRICE
+                    && b.close * b.volume >= crate::config::MIN_DOLLAR_VOLUME
+            })
+    });
+    let mut screen = crate::risk::Screen::build(&quotes, cutoff, &held)?;
+    let mut names = held.clone();
+    let since = store::days_before(day, HEADLINE_DAYS);
+    let mut cards = vec![];
+    for c in &report.cards {
+        if held.contains(&c.symbol) {
+            cards.push(c.clone());
+        }
+    }
+    for s in screen
+        .leaders
+        .iter()
+        .chain(report.cards.iter().map(|c| &c.symbol))
+    {
+        if names.len() >= held.len() + 24 {
+            break;
+        }
+        if screen.ceiling(s) == 0 || !names.insert(s.clone()) {
+            continue;
+        }
+        let l = &listings[s];
+        let sector = sectors::sector_of(l).id;
+        let mut c = report
+            .cards
+            .iter()
+            .find(|c| &c.symbol == s)
+            .cloned()
+            .unwrap_or_else(|| Card {
+                symbol: s.clone(),
+                name: l.company(),
+                sector: sector.into(),
+                sector_tape: report.tapes.get(sector).cloned().unwrap_or_default(),
+                ..Card::default()
+            });
+        c.headlines = store.research_headlines(s, &since, HEADLINES_PER_STOCK)?;
+        c.headlines
+            .retain(|h| h.day.as_str() <= day && h.published <= report.at);
+        let mut f = desk::facts(
+            Some(l),
+            quotes.get(s),
+            None,
+            c.facts.buzz,
+            c.facts.overnight.clone(),
+        );
+        f.reddit = c.facts.reddit;
+        f.reddit_before = c.facts.reddit_before;
+        f.trending = c.facts.trending;
+        c.facts = f;
+        cards.push(c);
+    }
+    ensure!(
+        held.iter().all(|s| cards.iter().any(|c| c.symbol == *s)),
+        "missing held company"
+    );
+    report.sources.push(crate::buzz::SourceNote {
+        name: "Historical stock screen".into(),
+        ok: true,
+        detail: format!(
+            "{} aligned through {day} from {} archived {}. {} history errors.",
+            screen.evaluated,
+            listings.len(),
+            if subset {
+                "attention names with last observed market caps"
+            } else {
+                "eligible listings"
+            },
+            errors.len()
+        ),
+    });
+    screen.restrict(&names);
+    report.research.screen = screen;
+    report.cards = cards;
+    report.funnel.candidates = names.len() - held.len();
+    report.funnel.headlines = report.cards.iter().map(|c| c.headlines.len()).sum();
+    Ok(report)
+}
+
+/// Publishing a changed pending book is allowed only before the first fill window.
+pub fn check_window(day: &str) -> Result<()> {
+    let deadline = execution::timestamp(crate::calendar::next(day.parse()?), 35) as f64;
+    ensure!(store::now() < deadline, "execution window already began");
+    Ok(())
+}
+
 /// Repeat the last two roles with the original forecasts and issuer evidence.
 /// The archive keeps the original ballot. Only new manager and reviewer calls
 /// count towards this run's timings.
@@ -234,7 +369,7 @@ pub fn revote(store: &Store, brain: &dyn Brain, day: &str, cash_only: bool) -> R
 
 pub fn run(store: &Store, brain: &dyn Brain, day: &str) -> Result<Report> {
     let started = Instant::now();
-    let mut report = snapshot(store, day)?;
+    let mut report = screened_snapshot(store, day)?;
     let mut state = store.load()?;
     let before = state.clone();
     let n = store.fill_count()?;
