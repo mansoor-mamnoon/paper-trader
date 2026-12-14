@@ -55,15 +55,20 @@ type Reports = BTreeMap<String, BTreeMap<NaiveDate, Financials>>;
 
 pub fn run(root: &Path) -> Result<Value> {
     let (roster, symbols) = super::roster(root, false)?;
-    let (tape, missing) = super::prices(root, &symbols, false)?;
+    let last: NaiveDate = "2026-12-11".parse()?;
+    let (tape, missing) = super::prices(root, &symbols, false, last)?;
+    ensure!(
+        tape["SPY"].last().is_some_and(|b| b.day == last),
+        "missing end of continuation"
+    );
     let dates: Vec<_> = tape["SPY"]
         .windows(2)
         .filter(|p| p[0].day.month() != p[1].day.month() && p[1].day.year() >= 2018)
         .map(|p| p[0].day)
         .collect();
     ensure!(
-        dates.len() == 104,
-        "incomplete 2018 through August 2026 calendar"
+        dates.len() == 108,
+        "incomplete 2018 through December 2026 calendar"
     );
     let inputs = tape
         .keys()
@@ -99,13 +104,30 @@ pub fn run(root: &Path) -> Result<Value> {
             end.parse()?,
         )?);
     }
+    let extended = panel(
+        &tape,
+        &roster,
+        &reports,
+        "continuation",
+        "2018-01-01".parse()?,
+        last,
+    )?;
+    let base = panels.last().context("missing continuous book")?;
+    let mut extension = json!({"start_close":"2026-08-31","end_close":last});
+    for key in STRATEGIES.into_iter().chain(["spy"]) {
+        let end = extended[key]["return"]
+            .as_f64()
+            .context("missing extension")?;
+        let before = base[key]["return"].as_f64().context("missing original")?;
+        extension[key] = json!((1. + end) / (1. + before) - 1.);
+    }
     let absent = tape
         .keys()
         .filter(|s| s.as_str() != "SPY" && !reports.contains_key(*s))
         .collect::<Vec<_>>();
     Ok(
         json!({"histories":tape.len()-1,"missing_prices":missing.len(),"issuer_files":reports.len(),
-        "missing_issuer":absent,"panels":panels}),
+        "missing_issuer":absent,"panels":panels,"extension":extension}),
     )
 }
 
@@ -129,6 +151,41 @@ fn rebalance(index: usize, month: u32, first: bool) -> bool {
         }
 }
 
+type Snapshot = (BTreeMap<String, Observation>, BTreeMap<String, [f64; 4]>);
+
+/// Rebuild both the ranks and the path of incumbent holdings. Subtracting just
+/// the omitted name's P&L would leave an uninvested slot and stale selections.
+fn exclusions(
+    tape: &Tape,
+    schedule: &BTreeMap<NaiveDate, Snapshot>,
+    selections: &BTreeMap<NaiveDate, Vec<String>>,
+    from: NaiveDate,
+    to: NaiveDate,
+    years: f64,
+) -> Value {
+    let symbols = selections
+        .values()
+        .flatten()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let results = crate::parallel::map(&symbols, 4, |omit| {
+        let mut book = Book::start();
+        for b in tape["SPY"].iter().filter(|b| b.day >= from && b.day <= to) {
+            let orders = schedule.get(&b.day).map(|(observations, rows)| {
+                let mut reduced = rows.clone();
+                reduced.remove(*omit);
+                let order = ranks(&reduced, false);
+                let refs = order.iter().map(|s| (s, &observations[s])).collect();
+                trend::select(observations, refs, 12, |s| book.shares.contains_key(s))
+            });
+            book.step(tape, b.day, orders.as_deref(), 0.002, 12);
+        }
+        ((*omit).clone(), book.stats(years)["cagr"].clone())
+    });
+    json!(results.into_iter().collect::<BTreeMap<_, _>>())
+}
+
 fn panel(
     tape: &Tape,
     roster: &Membership,
@@ -143,6 +200,7 @@ fn panel(
     let mut months = BTreeMap::new();
     let (mut days, mut universe, mut covered, mut qualified, mut decisions) = (0, 0, 0, 0, 0);
     let mut picks_log = BTreeMap::new();
+    let mut schedule = BTreeMap::new();
     for pair in spy
         .windows(2)
         .filter(|p| p[1].day >= from && p[1].day <= to)
@@ -194,6 +252,9 @@ fn panel(
                 }
                 trades[i] = Some(picks);
             }
+            if name == "continuous" && trades[0].is_some() {
+                schedule.insert(next, (observations, rows));
+            }
         }
         for (i, book) in books.iter_mut().enumerate() {
             book.step(
@@ -216,6 +277,10 @@ fn panel(
     let mut result = json!({"panel":name,"from":from,"to":to,"membership_months":universe,"paired_months":covered,
         "eligible_months":qualified,"months":decisions,"quarterly_entries":picks_log,
         "spy":index.stats(years),"quarterly_vs_spy":super::sensitivity(&months.into_values().collect::<Vec<_>>(),years)});
+    if !schedule.is_empty() {
+        result["excluding_each_stock_cagr"] =
+            exclusions(tape, &schedule, &picks_log, from, to, years);
+    }
     for (key, book) in STRATEGIES.iter().zip(books) {
         result[*key] = book.stats(years);
     }

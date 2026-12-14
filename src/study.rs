@@ -57,8 +57,12 @@ pub(crate) fn roster(root: &Path, fetch: bool) -> Result<(Membership, BTreeSet<S
     Ok((roster, symbols))
 }
 
-fn prices(root: &Path, symbols: &BTreeSet<String>, fetch: bool) -> Result<(Tape, Vec<String>)> {
-    let end = "2026-08-31".parse::<NaiveDate>()?;
+fn prices(
+    root: &Path,
+    symbols: &BTreeSet<String>,
+    fetch: bool,
+    end: NaiveDate,
+) -> Result<(Tape, Vec<String>)> {
     let mut tape = Tape::new();
     let mut missing = vec![];
     for s in symbols {
@@ -101,7 +105,7 @@ const PANELS: [(&str, &str, &str); 3] = [
 
 pub fn run(root: &Path, fetch: bool) -> Result<Value> {
     let (roster, symbols) = roster(root, fetch)?;
-    let (tape, missing) = prices(root, &symbols, fetch)?;
+    let (tape, missing) = prices(root, &symbols, fetch, "2026-08-31".parse()?)?;
     let mut panels = Vec::new();
     for (name, from, to) in PANELS {
         panels.push(panel(&tape, &roster, name, from.parse()?, to.parse()?)?);
