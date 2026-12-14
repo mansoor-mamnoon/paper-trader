@@ -39,12 +39,8 @@ pub trait Feed {
     fn whole_book(&self) -> bool {
         true
     }
-    fn statements(
-        &self,
-        _symbols: &[String],
-        _day: &str,
-    ) -> BTreeMap<String, crate::fundamentals::Financials> {
-        BTreeMap::new()
+    fn statements(&self, _symbols: &[String], _day: &str) -> crate::fundamentals::CompanyFiles {
+        crate::fundamentals::CompanyFiles::default()
     }
     fn scoring_entries(&self, _store: &Store, _day: &str) -> Result<crate::outcomes::Entries> {
         Ok(crate::outcomes::Entries::new())
@@ -80,11 +76,7 @@ impl Feed for Live {
     fn wall_clock(&self) -> Option<f64> {
         Some(store::now())
     }
-    fn statements(
-        &self,
-        symbols: &[String],
-        day: &str,
-    ) -> BTreeMap<String, crate::fundamentals::Financials> {
+    fn statements(&self, symbols: &[String], day: &str) -> crate::fundamentals::CompanyFiles {
         crate::fundamentals::research(symbols, day.parse().expect("session date"))
     }
     fn scoring_entries(&self, store: &Store, day: &str) -> Result<crate::outcomes::Entries> {
@@ -1189,7 +1181,9 @@ pub fn run_with_snapshot(
     if feed.whole_book() {
         let stage = Lap::start("financial statements and portfolio targets");
         report.research.prior_results = crate::outcomes::evidence(store, &day)?;
-        report.research.financials = feed.statements(&researched, &day);
+        report
+            .research
+            .set_files(feed.statements(&researched, &day));
         crate::committee::decide(brain, &mut state, &mut report)?;
         if let Some(now) = feed.wall_clock() {
             let next = crate::calendar::next(day.parse()?);

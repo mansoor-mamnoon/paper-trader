@@ -25,6 +25,7 @@ pub fn check_targets(state: &State, r: &Report) -> Result<()> {
     r.research.screen.audit(plan, &r.day)?;
     let mut names = BTreeSet::new();
     let mut totals = BTreeMap::new();
+    let mut issuers = BTreeMap::new();
     let mut orders = BTreeSet::new();
     let mut invested = 0;
     let mut funded = 0;
@@ -65,6 +66,18 @@ pub fn check_targets(state: &State, r: &Report) -> Result<()> {
                             && other.action == "EXIT"
                             && other.target_bps == 0),
                 "unpaired replacement {s}"
+            );
+        }
+        if let Some(id) = r.research.issuers.get(s) {
+            ensure!(
+                r.research.financials.get(s).is_none_or(|f| f.cik == *id),
+                "statement issuer mismatch for {s}"
+            );
+            let weight = issuers.entry(*id).or_insert(0u32);
+            *weight += t.target_bps;
+            ensure!(
+                *weight <= NAME,
+                "combined issuer exposure exceeds cap for {s}"
             );
         }
         let sector = totals.entry(&t.sector).or_insert(0);
@@ -221,6 +234,8 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
                     && r.research.screen == original.research.screen
                     && r.research.prior_results == original.research.prior_results
                     && r.research.forecasts == original.research.forecasts
+                    && r.research.issuers == original.research.issuers
+                    && r.research.unavailable == original.research.unavailable
                     && r.research.financials == original.research.financials,
                 "saved research changed during the vote"
             );

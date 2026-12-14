@@ -27,12 +27,22 @@ pub struct Forecast {
 pub struct Research {
     pub screen: crate::risk::Screen,
     pub prior_results: Value,
+    pub issuers: BTreeMap<String, u64>,
+    pub unavailable: BTreeMap<String, String>,
     pub financials: BTreeMap<String, Financials>,
     pub forecasts: BTreeMap<String, Forecast>,
     pub plan: Option<Plan>,
     pub replay: bool,
     pub reused_calls: usize,
     pub cash_only: bool,
+}
+
+impl Research {
+    pub(crate) fn set_files(&mut self, files: crate::fundamentals::CompanyFiles) {
+        self.issuers = files.issuers;
+        self.unavailable = files.unavailable;
+        self.financials = files.financials;
+    }
 }
 
 fn schema(fields: &Value) -> Value {
@@ -76,7 +86,7 @@ fn forecast(
 }
 
 /// Qualifying for a sleeve never by itself authorizes an order.
-fn allowed(card: &Card, day: &str, r: &Research) -> Vec<&'static str> {
+fn eligible_sleeves(card: &Card, day: &str, r: &Research) -> Vec<&'static str> {
     let mut out = Vec::new();
     if r.screen.ceiling(&card.symbol) == 0
         || (!r.screen.day.is_empty() && r.screen.day != day)
@@ -122,6 +132,25 @@ fn allowed(card: &Card, day: &str, r: &Research) -> Vec<&'static str> {
     out
 }
 
+/// One security per known issuer. Never buy around an existing holding.
+/// If neither is held, break ties among eligible classes alphabetically.
+fn allowed(card: &Card, day: &str, r: &Research, cards: &[Card]) -> Vec<&'static str> {
+    let sleeves = eligible_sleeves(card, day, r);
+    if let Some(id) = r.issuers.get(&card.symbol)
+        && cards.iter().any(|other| {
+            other.symbol != card.symbol
+                && r.issuers.get(&other.symbol) == Some(id)
+                && (other.holding.is_some()
+                    || (card.holding.is_none()
+                        && other.symbol < card.symbol
+                        && !eligible_sleeves(other, day, r).is_empty()))
+        })
+    {
+        return Vec::new();
+    }
+    sleeves
+}
+
 pub fn supported(report: &Report, symbol: &str, order: &Order) -> bool {
     let Some(plan) = &report.research.plan else {
         return false;
@@ -139,7 +168,8 @@ pub fn supported(report: &Report, symbol: &str, order: &Order) -> bool {
             && Some(t.target_bps) == order.target_bps
             && t.target_bps > t.current_bps
             && t.sector == order.sector
-            && allowed(card, &report.day, &report.research).contains(&t.choice.sleeve.as_str())
+            && allowed(card, &report.day, &report.research, &report.cards)
+                .contains(&t.choice.sleeve.as_str())
     })
 }
 
@@ -445,7 +475,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
     let mut dossiers = Vec::new();
     let mut permitted = BTreeMap::new();
     for c in &report.cards {
-        let sleeves = allowed(c, day, r);
+        let sleeves = allowed(c, day, r, &report.cards);
         sectors.insert(c.symbol.clone(), c.sector.clone());
         if !sleeves.is_empty() || state.positions.contains_key(&c.symbol) {
             dossiers.push(json!({"symbol":c.symbol,"sector":c.sector,"now_bps":portfolio::current(state,&c.symbol),
@@ -599,7 +629,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan) -> Result<()
         {
             continue;
         }
-        let mut sleeves = allowed(c, &report.day, &report.research);
+        let mut sleeves = allowed(c, &report.day, &report.research, &report.cards);
         if let Some(t) = t
             && current > 0
         {
@@ -815,6 +845,53 @@ mod tests {
         agents::{Facts, Rebuttal, testing::Scripted},
         store::Position,
     };
+    #[test]
+    fn share_classes_cannot_multiply_the_buy_limit() {
+        let day = "2026-12-11";
+        let mut r = Research::default();
+        let mut cards = ["B", "A"].map(|s| {
+            r.issuers.insert(s.into(), 7);
+            r.forecasts.insert(
+                s.into(),
+                Forecast {
+                    beat_spy_pct: 55,
+                    excess_bps: 100,
+                    downside_bps: 100,
+                    quality: false,
+                    thesis: "growth".into(),
+                    invalidation: "loss".into(),
+                },
+            );
+            Card {
+                symbol: s.into(),
+                facts: Facts {
+                    price: 20.,
+                    session_dates: vec![day.into()],
+                    change_20d: Some(3.),
+                    change_5d: Some(2.),
+                    ..Facts::default()
+                },
+                rebuttal: Some(Rebuttal::default()),
+                ..Card::default()
+            }
+        });
+        let buys = |cards: &[Card]| {
+            cards
+                .iter()
+                .map(|c| !allowed(c, day, &r, cards).is_empty())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(buys(&cards), [false, true]);
+        cards[0].holding = Some(crate::agents::Holding::default());
+        assert_eq!(buys(&cards), [true, false]);
+        cards[0].rebuttal = None;
+        assert_eq!(buys(&cards), [false, false]);
+        cards[0].holding = None;
+        assert_eq!(buys(&cards), [false, true]);
+        cards[0].rebuttal = Some(Rebuttal::default());
+        cards[1].rebuttal = None;
+        assert_eq!(buys(&cards), [true, false]);
+    }
     #[test]
     fn small_discretionary_rebalances_wait_without_blocking_exits_or_caps() {
         let mut state = State {

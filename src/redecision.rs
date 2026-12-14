@@ -460,7 +460,9 @@ pub fn run(store: &Store, brain: &dyn Brain, day: &str, for_account: bool) -> Re
     report.metrics.stages.push(stage.end());
     let stage = Lap::start("dated annual statements and independent review");
     let symbols: Vec<_> = report.cards.iter().map(|c| c.symbol.clone()).collect();
-    report.research.financials = fundamentals::research(&symbols, execution::date(report.at));
+    report
+        .research
+        .set_files(fundamentals::research(&symbols, execution::date(report.at)));
     committee::decide(brain, &mut state, &mut report)?;
     report.metrics.stages.push(stage.end());
     ensure!(

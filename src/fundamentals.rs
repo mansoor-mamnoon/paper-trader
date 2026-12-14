@@ -1,6 +1,6 @@
 //! Annual and quarterly SEC XBRL facts. Conservatively exclude filings on the cutoff date
 //! because Company Facts supplies filing dates without acceptance times.
-use crate::{cash_mergers, http};
+use crate::{http, issuers};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -181,31 +181,81 @@ pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financia
     })
 }
 
-pub fn research(symbols: &[String], cutoff: NaiveDate) -> BTreeMap<String, Financials> {
-    let Ok(ids) = cash_mergers::identities() else {
-        return BTreeMap::new();
-    };
-    let mut result = BTreeMap::new();
+#[derive(Debug, Default)]
+pub struct CompanyFiles {
+    pub issuers: BTreeMap<String, u64>,
+    pub financials: BTreeMap<String, Financials>,
+    pub unavailable: BTreeMap<String, String>,
+}
+
+fn gather(
+    symbols: &[String],
+    ids: Option<&BTreeMap<String, u64>>,
+    mut load: impl FnMut(u64) -> Result<Financials, &'static str>,
+) -> CompanyFiles {
+    let mut result = CompanyFiles::default();
+    let mut cache = BTreeMap::new();
     for s in symbols {
-        let Some(&cik) = ids.get(&s.replace('.', "-")) else {
-            continue;
-        };
-        std::thread::sleep(Duration::from_millis(135));
-        let url = format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json");
-        if let Ok(data) = http::get(&url, Duration::from_secs(20))
-            && let Ok(v) = serde_json::from_str::<Value>(&data)
-            && let Some(facts) = extract(&v, cik, cutoff)
-        {
-            result.insert(s.clone(), facts);
+        let record = ids
+            .ok_or("SEC directory unavailable")
+            .and_then(|ids| {
+                ids.get(&s.replace('.', "-"))
+                    .ok_or("No unique SEC issuer for ticker")
+            })
+            .and_then(|&cik| {
+                result.issuers.insert(s.clone(), cik);
+                cache.entry(cik).or_insert_with(|| load(cik)).clone()
+            });
+        match record {
+            Ok(f) => {
+                result.financials.insert(s.clone(), f);
+            }
+            Err(e) => {
+                result.unavailable.insert(s.clone(), e.into());
+            }
         }
     }
     result
+}
+
+pub fn research(symbols: &[String], cutoff: NaiveDate) -> CompanyFiles {
+    let directory = issuers::directory().ok();
+    gather(symbols, directory.as_ref().map(|d| &d.companies), |cik| {
+        std::thread::sleep(Duration::from_millis(135));
+        let url = format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json");
+        let data = http::get(&url, Duration::from_secs(20)).map_err(|_| "SEC request failed")?;
+        let v = serde_json::from_str::<Value>(&data).map_err(|_| "Invalid SEC response")?;
+        extract(&v, cik, cutoff).ok_or(
+            "No matching recent annual sales, earnings and operating cash flow before the cutoff",
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn shared_issuer_preserves_identity_even_if_statement_is_missing() {
+        let ids = BTreeMap::from([("X-A".into(), 1), ("X-B".into(), 1)]);
+        let names = ["X.A".into(), "X.B".into(), "OTHER".into()];
+        let mut requests = 0;
+        let files = gather(&names, Some(&ids), |_| {
+            requests += 1;
+            Err("request failed")
+        });
+        assert_eq!(requests, 1);
+        assert_eq!(files.issuers["X.A"], files.issuers["X.B"]);
+        assert_eq!(files.unavailable["X.B"], "request failed");
+        assert_eq!(
+            files.unavailable["OTHER"],
+            "No unique SEC issuer for ticker"
+        );
+        assert!(files.financials.is_empty());
+        let down = gather(&names, None, |_| unreachable!());
+        assert_eq!(down.unavailable.len(), 3);
+        assert!(down.issuers.is_empty());
+    }
     #[test]
     fn inclusive_revenue_requires_an_earlier_filing_and_a_comparable_prior_year() {
         let old = json!({"start":"2024-01-01","end":"2024-12-31","filed":"2025-02-01","form":"10-K","val":50});
