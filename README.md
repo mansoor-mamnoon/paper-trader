@@ -41,7 +41,7 @@ See the [architecture](docs/PORTFOLIO.md), [allocator](src/portfolio.rs), [agent
 | Quality · 40% | Positive net income and operating cash in matched annual SEC facts, plus a favorable business assessment |
 | Momentum · 35% | Positive five- and twenty-session changes, with the latest day below +10% |
 | Events · 25% | Cited company-specific bullish case and completed skeptic check. Skip jumps of 10% or more already flagged as priced in |
-| Cash | Ask the manager to deploy spare cash. Respect the approved weight for each name and report any shortfall. |
+| Cash | Seek separate approval for each incremental purchase when at least 0.10% remains. Vetoes and planned sales stay in force. |
 
 New risk requires a five-session forecast of excess return above the modeled 40 basis point round trip. A named replacement also needs that much forecast improvement over the outgoing stock. This is a consistency check on uncalibrated estimates. It cannot establish a trading edge.
 
@@ -107,7 +107,7 @@ gh workflow run account.yml --ref main
 
 To repeat the most recent evening, use **Stock paper account → Run workflow → repeat_day** with the recorded session date. The workflow archives the original database, runs the eight roles on a temporary copy and checks fills, trades and equity before promotion. It preserves the prior accounting while replacing that evening’s proposals. It uses the saved screen, dated headlines, measured prices and SEC annual filings dated before the session. The original screen may have retained only a subset of the market. Repeating a decision is retrospective research. A new model can contain knowledge from later dates.
 
-For a controlled correction before the next execution window, select `revote` with `repeat_day`. Only the manager and reviewer run again. The workflow verifies that saved forecasts, annual financials and upstream transcripts remain unchanged. The new vote can replace pending paper orders. Run metrics count fresh calls, while the transcript includes reused research.
+For a controlled correction before the next execution window, select `revote` with `repeat_day`. Only the manager and reviewer run again. The workflow verifies that saved forecasts, annual financials and upstream transcripts remain unchanged. The new vote can replace pending paper orders. Run metrics count fresh calls, while the transcript includes reused research. The optional `cash_only` workflow setting with `repeat_day` handles an existing ballot that has yet to review residual cash.
 
 For a research-only comparison, run the **Isolated portfolio replay** workflow. It writes an artifact and has read-only repository permissions. The Rust `verify` command checks the manager’s plan against the serialized orders and optionally compares the balances, fills, equity history and closed trades with an original database.
 

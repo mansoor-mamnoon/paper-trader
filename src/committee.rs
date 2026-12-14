@@ -826,6 +826,89 @@ mod tests {
     }
 
     #[test]
+    fn additional_cash_requires_explicit_approval_with_room_and_cannot_reopen_vetoes() {
+        let mut r = Report {
+            day: "2026-12-11".into(),
+            ..Default::default()
+        };
+        let mut state = State::default();
+        let mut plan = Plan {
+            cash_bps: 10000,
+            blocks: BTreeMap::from([("NO".into(), "Blocked thesis".into())]),
+            ..Plan::default()
+        };
+        for (symbol, bps) in [("A", 1000), ("B", 1000), ("C", 500), ("NO", 0)] {
+            r.cards.push(Card {
+                symbol: symbol.into(),
+                sector: "chips".into(),
+                facts: Facts {
+                    session_dates: vec![r.day.clone()],
+                    price: 20.,
+                    change_5d: Some(1.),
+                    change_20d: Some(2.),
+                    ..Facts::default()
+                },
+                rebuttal: Some(Rebuttal::default()),
+                ..Card::default()
+            });
+            r.research.forecasts.insert(
+                symbol.into(),
+                Forecast {
+                    beat_spy_pct: 55,
+                    excess_bps: 110,
+                    downside_bps: 500,
+                    quality: false,
+                    thesis: "sample".into(),
+                    invalidation: "sample".into(),
+                },
+            );
+            if bps > 0 {
+                plan.targets.push(portfolio::Target {
+                    sector: "chips".into(),
+                    choice: Choice {
+                        symbol: symbol.into(),
+                        sleeve: "momentum".into(),
+                        desired_bps: bps,
+                        reason: "trend".into(),
+                        replaces: String::new(),
+                    },
+                    current_bps: 0,
+                    target_bps: bps,
+                    action: "OPEN".into(),
+                });
+                plan.cash_bps -= bps;
+            }
+        }
+        let model = Scripted::new(|role, subject, user, schema| {
+            assert_eq!(subject, "cash");
+            match role {
+                Agent::Manager => {
+                    assert_eq!(schema["required"], json!(["A", "B", "C"]));
+                    let extra = json!({"extra_bps":300,"sleeve":"momentum","reason":"More upside"});
+                    Ok(json!({"A":extra,"B":extra,"C":extra}))
+                }
+                Agent::Reviewer => {
+                    assert!(user.contains("\"desired_bps\":1200"));
+                    assert_eq!(schema["required"], json!(["A", "B"]));
+                    Ok(
+                        json!({"A":{"approve":false,"reason":"Already priced"},"B":{"approve":true,"reason":"Convincing"}}),
+                    )
+                }
+                _ => unreachable!(),
+            }
+        });
+        complete(&model, &mut state, &mut r, plan).unwrap();
+        assert_eq!(state.pending["A"].target_bps, Some(1000));
+        assert_eq!(state.pending["B"].target_bps, Some(1200));
+        assert_eq!(state.pending["C"].target_bps, Some(500));
+        let checked = r.research.plan.take().unwrap();
+        assert_eq!(checked.cash_bps, 7300);
+        assert!(checked.cash_reviewed);
+        assert!(complete(&model, &mut state, &mut r, checked).is_err());
+        assert_eq!(model.count(Agent::Manager), 1);
+    }
+
+    #[test]
     fn veto_or_insufficient_switch_edge_preserves_both_sides() {
         let mut state = State {
             cash: 900.,
