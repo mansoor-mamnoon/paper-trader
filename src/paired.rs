@@ -154,7 +154,14 @@ impl Control {
     }
 }
 
-pub(crate) fn preview(state: &State, report: &Report, prices: &Prices, at: f64) -> Result<Value> {
+pub(crate) fn preview(
+    state: &State,
+    report: &Report,
+    prices: &Prices,
+    at: f64,
+    desk: &[Fill],
+    desk_cost: f64,
+) -> Result<Value> {
     let Some(c) = design(state, report) else {
         return Ok(Value::Null);
     };
@@ -171,6 +178,31 @@ pub(crate) fn preview(state: &State, report: &Report, prices: &Prices, at: f64) 
         .map(|f| f.quantity * prices[&f.symbol].buy.unwrap_or_default())
         .sum::<f64>();
     let cost = traded * execution::SLIPPAGE;
+    // Exercise the same attribution path without persisting synthetic closes.
+    let day = execution::date(at);
+    let quotes = prices
+        .iter()
+        .filter_map(|(s, w)| {
+            Some((
+                s.clone(),
+                crate::market::Quote {
+                    bars: vec![crate::market::Bar {
+                        at,
+                        close: w.buy?,
+                        volume: 1.,
+                        ..crate::market::Bar::default()
+                    }],
+                    ..crate::market::Quote::default()
+                },
+            ))
+        })
+        .collect();
+    for (legs, expected) in [(desk, desk_cost), (fills.as_slice(), cost)] {
+        ensure!(
+            scoring::net(legs, day, day, &quotes).is_some_and(|v| (v + expected).abs() < 1e-6),
+            "flat-price fill attribution failed"
+        );
+    }
     let marked = after.cash
         + after
             .positions
@@ -261,7 +293,7 @@ mod tests {
         let c = design(&state, &r).unwrap();
         assert!(!c.targets.contains_key("X1"));
         let at = timestamp("2026-12-14".parse().unwrap(), 55) as f64;
-        let result = preview(&state, &r, &prices, at).unwrap();
+        let result = preview(&state, &r, &prices, at, &[], 0.).unwrap();
         assert_eq!(result["fills"], 11);
         assert!(state.pending.is_empty() && state.positions.is_empty());
         r.research.screen.day = "2026-12-10".into();
