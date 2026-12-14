@@ -197,7 +197,9 @@ pub(crate) fn checked(data: &Value, cik: u64, day: NaiveDate) -> Result<Financia
         "No matching recent annual sales, earnings and operating cash flow before the cutoff",
     )?;
     if f.revenue_usd <= 0. || f.net_income_usd > f.revenue_usd {
-        return Err("Annual sales are nonpositive or below net income. Revenue scope needs review.");
+        return Err(
+            "Annual sales are nonpositive or below net income. Revenue scope needs review.",
+        );
     }
     Ok(f)
 }
