@@ -60,13 +60,19 @@ pub fn coverage(root: &Path, state: &Path) -> Result<Value> {
             row["cik"] = json!(cik);
             if report.research.issuers.get(s).is_some_and(|id| *id != cik) {
                 row["status"] = json!("issuer_mismatch");
-            } else if let Some(f) = crate::fundamentals::extract(&data, cik, day) {
-                row["status"] = json!("matched");
-                row["profitable"] = json!(f.profitable());
-                row["statement"] = json!(f);
-                recovered += 1;
             } else {
-                row["status"] = json!("no_eligible_statement");
+                match crate::fundamentals::checked(&data, cik, day) {
+                    Ok(f) => {
+                        row["status"] = json!("matched");
+                        row["profitable"] = json!(f.profitable());
+                        row["statement"] = json!(f);
+                        recovered += 1;
+                    }
+                    Err(reason) => {
+                        row["status"] = json!("no_eligible_statement");
+                        row["reason"] = json!(reason);
+                    }
+                }
             }
         } else {
             row["status"] = json!("no_archived_file");

@@ -85,7 +85,7 @@ pub fn run(root: &Path) -> Result<Value> {
                 .range(..=date)
                 .next_back()
                 .is_some_and(|(_, names)| names.contains(*s))
-                && let Some(f) = crate::fundamentals::extract(&v, cik, date)
+                && let Ok(f) = crate::fundamentals::checked(&v, cik, date)
             {
                 reports.insert(date, f);
             }

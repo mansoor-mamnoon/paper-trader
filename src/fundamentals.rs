@@ -118,7 +118,7 @@ fn sales(data: &Value, day: NaiveDate, quarterly: bool) -> (Periods, bool) {
     }
 }
 
-pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
+fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
     if data["cik"].as_u64() != Some(cik) {
         return None;
     }
@@ -141,6 +141,7 @@ pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financia
         .range(..period)
         .next_back()
         .filter(|(end, (_, v))| *v > 0. && (350..=380).contains(&(period - **end).num_days()))
+        .filter(|(end, (_, v))| earnings.get(end).is_none_or(|(_, income)| income <= v))
         .map(|(_, (_, v))| 100. * (revenue_usd / v - 1.));
     let (quarterly_sales, quarter_inclusive) = sales(data, day, true);
     let quarterly_income = periods(data, income_tags, day, true);
@@ -151,10 +152,18 @@ pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financia
                 return None;
             }
             let &(income_filed, income) = quarterly_income.get(&end)?;
+            if income > sales {
+                return None;
+            }
             let prior = quarterly_sales
                 .iter()
                 .rev()
-                .find(|(old, _)| (350..=380).contains(&(end - **old).num_days()));
+                .find(|(old, _)| (350..=380).contains(&(end - **old).num_days()))
+                .filter(|(old, (_, v))| {
+                    quarterly_income
+                        .get(old)
+                        .is_none_or(|(_, income)| income <= v)
+                });
             Some(Quarter {
                 used_tax_inclusive_revenue: quarter_inclusive,
                 period: end,
@@ -179,6 +188,18 @@ pub(crate) fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financia
         operating_cash_usd,
         revenue_growth_pct,
     })
+}
+
+/// A contract-revenue disclosure may be only a fraction of company income.
+/// Withhold suspect ratios even when a gain could legitimately explain them.
+pub(crate) fn checked(data: &Value, cik: u64, day: NaiveDate) -> Result<Financials, &'static str> {
+    let f = extract(data, cik, day).ok_or(
+        "No matching recent annual sales, earnings and operating cash flow before the cutoff",
+    )?;
+    if f.revenue_usd <= 0. || f.net_income_usd > f.revenue_usd {
+        return Err("Annual sales are nonpositive or below net income. Revenue scope needs review.");
+    }
+    Ok(f)
 }
 
 #[derive(Debug, Default)]
@@ -225,9 +246,7 @@ pub fn research(symbols: &[String], cutoff: NaiveDate) -> CompanyFiles {
         let url = format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json");
         let data = http::get(&url, Duration::from_secs(20)).map_err(|_| "SEC request failed")?;
         let v = serde_json::from_str::<Value>(&data).map_err(|_| "Invalid SEC response")?;
-        extract(&v, cik, cutoff).ok_or(
-            "No matching recent annual sales, earnings and operating cash flow before the cutoff",
-        )
+        checked(&v, cik, cutoff)
     })
 }
 
@@ -286,6 +305,17 @@ mod tests {
     }
 
     #[test]
+    fn partial_contract_revenue_cannot_support_an_annual_margin() {
+        let line = json!({"units":{"USD":[{"start":"2025-01-01","end":"2025-12-31","filed":"2026-02-13","val":1562,"form":"10-K"}]}});
+        let mut data = json!({"cik":9,"facts":{"us-gaap":{"RevenueFromContractWithCustomerExcludingAssessedTax":line,"NetIncomeLoss":line,"NetCashProvidedByUsedInOperatingActivities":line}}});
+        data["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"][0]["val"] = json!(2211);
+        assert!(
+            checked(&data, 9, "2026-12-11".parse().unwrap())
+                .unwrap_err()
+                .contains("Revenue scope")
+        );
+    }
+    #[test]
     fn cutoff_and_matching_period() {
         let line = json!({"units":{"USD":[
             {"start":"2024-01-01","end":"2024-12-31","filed":"2025-02-01","val":80,"form":"10-K"},
@@ -321,6 +351,8 @@ mod tests {
         assert_eq!(q.revenue_growth_yoy_pct, Some(25.));
         assert_eq!(q.prior_year_net_income_usd, Some(40.));
         assert!((q.net_income_usd - 50.).abs() < 1e-9);
+        data["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"][4]["val"] = json!(70);
+        assert!(checked(&data, 12, day).unwrap().newer_quarter.is_none());
         data["facts"]["us-gaap"]["NetIncomeLoss"] = Value::Null;
         assert!(extract(&data, 12, day).is_none());
     }
