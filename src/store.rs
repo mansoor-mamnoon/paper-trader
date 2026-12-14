@@ -261,6 +261,7 @@ impl Store {
                 closed_at REAL, entry REAL, exit REAL, pnl REAL, return_pct REAL, thesis TEXT,
                 exit_reason TEXT);
             CREATE TABLE IF NOT EXISTS predictions(day TEXT,symbol TEXT,start TEXT,end TEXT,probability REAL,target INTEGER,control INTEGER,forecast TEXT,excess REAL,PRIMARY KEY(day,symbol));
+            CREATE TABLE IF NOT EXISTS forward_marks(day TEXT PRIMARY KEY,nav REAL NOT NULL,price REAL NOT NULL,income REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS universes(day TEXT PRIMARY KEY,body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS reports (day TEXT PRIMARY KEY, at REAL, body TEXT);",
         )?;

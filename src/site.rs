@@ -68,6 +68,7 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         },
         "positions": state.positions.values().collect::<Vec<_>>(),
         "funding":{"settled":state.funding.settled(state.cash),"proceeds":state.funding.proceeds,"locked":state.funding.locked},
+        "forward":crate::forward::summary(store)?,
         "outcomes":crate::outcomes::summary(store)?,
         "pending": state.pending,
         "equity": store.equity_curve()?,
@@ -91,7 +92,7 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         },
         "rules": {
             "min_positions":portfolio::MIN_NAMES,"max_positions":portfolio::MAX_NAMES, "fee":0., "slippage":crate::execution::SLIPPAGE,
-            "max_sector":f64::from(portfolio::SECTOR)/10000., "mix":portfolio::MIX,
+            "max_sector":f64::from(portfolio::SECTOR)/10000.,
             "min_market_cap": MIN_MARKET_CAP, "min_price": MIN_PRICE,
             "min_dollar_volume": MIN_DOLLAR_VOLUME, "start_cash": START_CASH,
             "max_weight":f64::from(portfolio::NAME)/10000.,

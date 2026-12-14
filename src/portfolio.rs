@@ -8,7 +8,6 @@ pub const MIN_NAMES: usize = 10;
 pub const NAME: u32 = 1500;
 pub const SECTOR: u32 = 3000;
 pub const TOTAL: u32 = 10000;
-pub const MIX: [(&str, u32); 3] = [("quality", 4000), ("momentum", 3500), ("event", 2500)];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Choice {
@@ -207,7 +206,7 @@ mod tests {
             sectors.insert(symbol.clone(), format!("g{}", i % groups));
             choices.push(Choice {
                 symbol,
-                sleeve: MIX[i % 3].0.into(),
+                sleeve: ["quality", "momentum", "event"][i % 3].into(),
                 desired_bps: 1000,
                 reason: "evidence".into(),
                 replaces: String::new(),

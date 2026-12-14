@@ -729,6 +729,10 @@ pub fn run_with_snapshot(
     let windows = feed.windows(&state);
     let score_prices = feed.scoring_entries(store, &day)?;
     let settlement = store.begin_settlement(&state)?;
+    let measure = feed.wall_clock().is_some() && feed.whole_book();
+    if measure {
+        crate::forward::anchor(store, &state)?;
+    }
     crate::outcomes::score(store, &day, &quotes, &score_prices)?;
     take_over(store, &mut state, at)?;
     audit_pending_exits(store, brain, &mut state, at)?;
@@ -756,6 +760,12 @@ pub fn run_with_snapshot(
     }
     state.funding.advance(crate::execution::date(at));
     broker::settle_with_mergers(store, &mut state, &quotes, at, &discovery.mergers)?;
+    if measure && !crate::forward::close(store, &state, &quotes["SPY"], day.parse()?)? {
+        report.problems.push(
+            "Missing current close or ambiguous benchmark history. Forward comparison paused."
+                .into(),
+        );
+    }
     for (symbol, cik) in discovery.identities {
         if let Some(p) = state.positions.get_mut(&symbol) {
             p.cik.get_or_insert(cik);
