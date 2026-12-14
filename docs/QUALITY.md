@@ -18,6 +18,10 @@ The original price cache also includes September 1 through December 11, 2026. As
 
 Measure dependence on individual winners by excluding each stock that the continuous quarterly rule selected, one at a time, and replaying every allocation without that stock through August 31. Report the range of realized annualized growth rates across those exclusions. Do not use this test to screen out particular stocks. It measures fragility, including changes to subsequent decisions.
 
+## Follow-up
+
+[Expanding the issuer and sales lookup](COVERAGE.md) changed the results materially. The numbers below preserve the original archive and parser. Use revision `4ec6ee2` for the legacy comparison. The current parser also checks suspicious revenue denominators.
+
 ## Reproduction
 
 Use the price cache from the [monthly study](RESEARCH.md). Run `cargo run --release --locked -- filings --cache PATH` with a valid SEC research contact in `SEC_CONTACT`. The manual **Archive reported financials** workflow also produces these files. Extract its JSON files into `PATH/sec/`. The downloader skips valid files already on disk. It records the tags needed by the shared Rust parser and keeps amendments with their filing dates. Keep the same cache for subsequent runs.

@@ -24,7 +24,9 @@ Light bars show held weights. Dark bars show the reviewed plan for the next regu
 
 **No reliable edge has been demonstrated.** In a [monthly screen test](docs/RESEARCH.md) from January 2018 through August 2026, keeping strong incumbents earned 13.42% annualized after simulated costs. SPY with reinvested dividends earned 14.65%. The screen lost 46.51% from peak to trough versus 33.70% for SPY. It led in only 41 of 93 overlapping one-year windows.
 
-A [separate quarterly test](docs/QUALITY.md) ranked profitable, growing stocks using dated financials and price strength. It reduced traded value by 37% versus monthly rebalancing of those ranks. It earned 12.02% annualized versus 14.65% for reinvested SPY and lagged in both independent periods. The test could match only 64% of company-months with prices and financials. This rule remains research-only.
+A [separate quarterly test](docs/QUALITY.md) ranked profitable, growing stocks using dated financials and price strength. It reduced traded value by 37% versus monthly rebalancing of those ranks. It earned 12.02% annualized versus 14.65% for reinvested SPY and lagged in both independent periods. The initial test could match only 64% of company-months with prices and financials.
+
+[Expanding the filing archive and checking sales figures](docs/COVERAGE.md) raised matched coverage to 77.2%. Quarterly returns rose to 14.37% annualized, still below SPY’s 14.65%. The revenue check alone changed the stock list at 34 of 35 reviews. From the August 31 close through December 11, 2026, this version lost 14.72% against a 7.82% loss for SPY. The rule remains research-only.
 
 The original price screen did better in the later period. Both periods are published, including a higher-cost simulation. The historical data omit 117 of 695 symbols, and the retention rule was added after seeing initial results. The agent portfolio must earn its own record prospectively. A positive model forecast is an uncalibrated opinion. Eight roles can share one model and the same errors.
 

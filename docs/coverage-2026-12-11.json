@@ -1,0 +1,109 @@
+{
+  "day": "2026-12-11",
+  "researched": 25,
+  "original_statements": 17,
+  "additional_matches": 3,
+  "gaps": [
+    {
+      "symbol": "CRWD",
+      "card_name": "CrowdStrike Holdings Inc",
+      "archive_issuer": "CROWDSTRIKE HOLDINGS, INC.",
+      "cik": 1535527,
+      "status": "matched",
+      "profitable": false,
+      "statement": {
+        "used_tax_inclusive_revenue": true,
+        "newer_quarter": {
+          "used_tax_inclusive_revenue": true,
+          "period": "2026-10-31",
+          "filed": "2026-11-23",
+          "revenue_usd": 1583419000.0,
+          "net_income_usd": 24856000.0,
+          "revenue_growth_yoy_pct": 28.290597321113164,
+          "prior_year_net_income_usd": -26776000.0
+        },
+        "cik": 1535527,
+        "period": "2026-01-31",
+        "filed": "2026-03-05",
+        "revenue_usd": 4812005000.0,
+        "net_income_usd": -162502000.0,
+        "operating_cash_usd": 1612349000.0,
+        "revenue_growth_pct": 21.711245176577233
+      }
+    },
+    {
+      "symbol": "QNT",
+      "card_name": "Quantinuum Inc",
+      "status": "no_archived_file"
+    },
+    {
+      "symbol": "TJX",
+      "card_name": "TJX Companies Inc. (The)",
+      "archive_issuer": "The TJX Companies, Inc.",
+      "cik": 109198,
+      "status": "matched",
+      "profitable": true,
+      "statement": {
+        "used_tax_inclusive_revenue": true,
+        "newer_quarter": {
+          "used_tax_inclusive_revenue": true,
+          "period": "2026-10-31",
+          "filed": "2026-12-01",
+          "revenue_usd": 15952000000.0,
+          "net_income_usd": 1543000000.0,
+          "revenue_growth_yoy_pct": 5.523582721439446,
+          "prior_year_net_income_usd": 1442000000.0
+        },
+        "cik": 109198,
+        "period": "2026-01-31",
+        "filed": "2026-03-31",
+        "revenue_usd": 60372000000.0,
+        "net_income_usd": 5494000000.0,
+        "operating_cash_usd": 6874000000.0,
+        "revenue_growth_pct": 7.118523775727459
+      }
+    },
+    {
+      "symbol": "SN",
+      "card_name": "SharkNinja Inc",
+      "status": "no_archived_file"
+    },
+    {
+      "symbol": "NAVN",
+      "card_name": "Navan Inc",
+      "status": "no_archived_file"
+    },
+    {
+      "symbol": "XOM",
+      "card_name": "ExxonMobil Holdings Corporation",
+      "status": "no_archived_file"
+    },
+    {
+      "symbol": "HBAN",
+      "card_name": "Huntington Bancshares Incorporated",
+      "archive_issuer": "Huntington Bancshares Incorporated",
+      "cik": 49196,
+      "status": "no_eligible_statement",
+      "reason": "Annual sales are nonpositive or below net income. Revenue scope needs review."
+    },
+    {
+      "symbol": "MSTR",
+      "card_name": "Strategy Inc",
+      "archive_issuer": "STRATEGY INC",
+      "cik": 1050446,
+      "status": "matched",
+      "profitable": false,
+      "statement": {
+        "used_tax_inclusive_revenue": false,
+        "newer_quarter": null,
+        "cik": 1050446,
+        "period": "2025-12-31",
+        "filed": "2026-02-19",
+        "revenue_usd": 477233000.0,
+        "net_income_usd": -3848152000.0,
+        "operating_cash_usd": -67241000.0,
+        "revenue_growth_pct": 2.9726662293723782
+      }
+    }
+  ]
+}
