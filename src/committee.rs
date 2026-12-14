@@ -26,6 +26,7 @@ pub struct Forecast {
 #[serde(default)]
 pub struct Research {
     pub screen: crate::risk::Screen,
+    pub prior_results: Value,
     pub financials: BTreeMap<String, Financials>,
     pub forecasts: BTreeMap<String, Forecast>,
     pub plan: Option<Plan>,
@@ -396,6 +397,14 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         report.focus.thesis,
         serde_json::to_string(&dossiers)?
     );
+    let brief = if r.prior_results.is_null() {
+        brief
+    } else {
+        format!(
+            "{brief}\nPast diagnostic results {}. Windows overlap. A constant 50% probability scores 0.25 Brier. Lower is better. Scrutinize weak forecasts and avoid repeated turnover when measured rebalances lag holding. Small samples cannot prove skill.",
+            r.prior_results
+        )
+    };
     let mut feedback = String::new();
     let mut blocks = BTreeMap::new();
 

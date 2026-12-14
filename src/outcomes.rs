@@ -103,12 +103,12 @@ fn score_changes(
     Ok(())
 }
 
-fn changes(db: &Store) -> Result<Value> {
+fn changes(db: &Store, before: &str) -> Result<Value> {
     Ok(db.db.query_row("WITH days AS (
       SELECT day, SUM(ABS(delta))/10000.0 AS turnover,
         CASE WHEN COUNT(result)=COUNT(*) THEN SUM(delta*result-ABS(delta)*cost)/10000.0 END AS net
-        FROM trade_trials GROUP BY day)
-      SELECT COUNT(*),COUNT(net),AVG(net),AVG(net>0),AVG(turnover) FROM days",[],|r|{
+        FROM trade_trials WHERE end<? GROUP BY day)
+      SELECT COUNT(*),COUNT(net),AVG(net),AVG(net>0),AVG(turnover) FROM days",[before],|r|{
         Ok(json!({"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
             "mean_net":r.get::<_,Option<f64>>(2)?,"win_rate":r.get::<_,Option<f64>>(3)?,"mean_turnover":r.get::<_,Option<f64>>(4)?}))
     })?)
@@ -203,8 +203,34 @@ pub fn score(
     }
     Ok(())
 }
+/// Give the manager and reviewer the same dated, aggregate track record.
+/// Only observations fully matured before the decision day can enter prompts.
+pub fn evidence(db: &Store, day: &str) -> Result<Value> {
+    let mut stmt=db.db.prepare("SELECT CASE WHEN probability<0.5 THEN 'below 50%' WHEN probability<0.6 THEN '50 to <60%' ELSE '60% or higher' END AS band,
+        COUNT(*),COUNT(DISTINCT day),AVG(probability),AVG(excess>0),AVG(excess)*10000,
+        AVG((probability-(excess>0))*(probability-(excess>0)))
+        FROM predictions WHERE excess IS NOT NULL AND end<? GROUP BY band ORDER BY AVG(probability)")?;
+    let bands = stmt
+        .query_map([day], |r| {
+            Ok(json!({"probability_band":r.get::<_,String>(0)?,
+                "forecasts":r.get::<_,i64>(1)?,"decision_days":r.get::<_,i64>(2)?,
+                "predicted_pct":(1000.*r.get::<_,f64>(3)?).round()/10.,
+                "beat_spy_pct":(1000.*r.get::<_,f64>(4)?).round()/10.,
+                "mean_excess_bps":r.get::<_,f64>(5)?.round(),
+                "brier":(1000.*r.get::<_,f64>(6)?).round()/1000.
+            }))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let trials = changes(db, day)?;
+    if bands.is_empty() && trials["scored"] == 0 {
+        return Ok(Value::Null);
+    }
+    Ok(json!({"ended_before":day,"five_session_forecasts":bands,
+        "rebalances_scored":trials["scored"],"mean_net_change_vs_hold_decimal":trials["mean_net"]}))
+}
+
 pub fn summary(db: &Store) -> Result<Value> {
-    let trials = changes(db)?;
+    let trials = changes(db, "9999-12-31")?;
     Ok(db.db.query_row("SELECT COUNT(*),COUNT(excess),AVG(CASE WHEN target>0 THEN excess END),AVG(CASE WHEN target=0 THEN excess END),
       AVG(CASE WHEN control THEN excess END), AVG((probability-(excess>0))*(probability-(excess>0))) FROM predictions",[],|r|{
         Ok(json!({"changes":trials,"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
@@ -239,7 +265,7 @@ mod tests {
         let mut entries = Entries::from([(("BUY".into(), start), 100.)]);
         let quotes = BTreeMap::from([("BUY".into(), bar(105.)), ("SELL".into(), bar(110.))]);
         score(&db, "2026-12-18", &quotes, &entries).unwrap();
-        assert_eq!(changes(&db).unwrap()["scored"], 0);
+        assert_eq!(changes(&db, "9999-12-31").unwrap()["scored"], 0);
         assert_eq!(
             due(&db, "2026-12-18").unwrap(),
             BTreeSet::from(["SELL".into()])
@@ -302,6 +328,12 @@ mod tests {
         assert_eq!(summary(&db).unwrap()["scored"], 0);
         score(&db, "2026-12-18", &quotes, &entries).unwrap();
         assert_eq!(summary(&db).unwrap()["brier"], 0.25);
+        assert!(evidence(&db, "2026-12-18").unwrap().is_null());
+        let past = evidence(&db, "2026-12-21").unwrap();
+        let band = &past["five_session_forecasts"][0];
+        assert_eq!(band["decision_days"], 1);
+        assert_eq!(band["beat_spy_pct"], 100.);
+        assert_eq!(band["brier"], 0.25);
         assert!(
             (summary(&db).unwrap()["selected"].as_f64().unwrap() - (120. / 110. - 1.05)).abs()
                 < 1e-9

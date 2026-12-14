@@ -1178,6 +1178,7 @@ pub fn run_with_snapshot(
     report.metrics.stages.push(stage.end());
     if feed.whole_book() {
         let stage = Lap::start("financial statements and portfolio targets");
+        report.research.prior_results = crate::outcomes::evidence(store, &day)?;
         report.research.financials = feed.statements(&researched, &day);
         crate::committee::decide(brain, &mut state, &mut report)?;
         if let Some(now) = feed.wall_clock() {

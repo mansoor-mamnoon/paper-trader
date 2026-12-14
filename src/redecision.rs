@@ -274,6 +274,7 @@ pub fn screened_snapshot(store: &Store, day: &str) -> Result<Report> {
     });
     screen.restrict(&names);
     report.research.screen = screen;
+    report.research.prior_results = crate::outcomes::evidence(store, day)?;
     report.cards = cards;
     report.funnel.candidates = names.len() - held.len();
     report.funnel.headlines = report.cards.iter().map(|c| c.headlines.len()).sum();
