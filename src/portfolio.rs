@@ -48,8 +48,30 @@ pub fn current(state: &State, symbol: &str) -> u32 {
     })
 }
 
-/// Choices are already evidence checked, in agent preference order. Incumbents
-/// cannot be increased without positive authorization. Risk trims apply to all.
+/// Scale only when a binding limit requires it. Allocate remaining basis
+/// points by largest remainder, breaking ties in manager preference order.
+fn cap(amounts: &mut [u32], indices: &[usize], limit: u32) {
+    let sum: u32 = indices.iter().map(|&i| amounts[i]).sum();
+    if sum <= limit {
+        return;
+    }
+    let mut remaining = limit;
+    let mut residues = Vec::new();
+    for &i in indices {
+        let product = amounts[i] * limit;
+        amounts[i] = product / sum;
+        remaining -= amounts[i];
+        residues.push((std::cmp::Reverse(product % sum), i));
+    }
+    residues.sort();
+    for (_, i) in residues.into_iter().take(remaining as usize) {
+        amounts[i] += 1;
+    }
+}
+
+/// Positive targets are absolute authorizations. Preserve the remaining
+/// incumbent book before sizing buys. A blocked buy cannot consume funds
+/// and a blocked sale can only be cut for a binding risk limit.
 pub fn allocate(
     state: &State,
     choices: Vec<Choice>,
@@ -60,82 +82,67 @@ pub fn allocate(
         cash_bps: TOTAL,
         ..Plan::default()
     };
+    let mut groups = BTreeMap::<String, Vec<usize>>::new();
+    let mut keep = Vec::new();
+    let mut increases = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut capacity = MAX_NAMES.saturating_sub(
-        choices
-            .iter()
-            .filter(|c| c.desired_bps > 0 && state.positions.contains_key(&c.symbol))
-            .count(),
-    );
     for choice in choices {
         let s = &choice.symbol;
-        let held = state.positions.contains_key(s);
-        if !seen.insert(s.clone())
-            || (!held && (capacity == 0 || choice.desired_bps == 0 || !add.contains(s)))
-        {
-            continue;
-        }
         let Some(sector) = sectors.get(s) else {
             continue;
         };
-        if !held {
-            capacity -= 1;
+        if !seen.insert(s.clone()) {
+            continue;
         }
+        let now = current(state, s);
+        let desired = choice.desired_bps.min(NAME);
+        groups.entry(sector.clone()).or_default().push(keep.len());
+        keep.push(now.min(desired));
+        increases.push(if add.contains(s) {
+            desired.saturating_sub(now)
+        } else {
+            0
+        });
         plan.targets.push(Target {
             sector: sector.clone(),
-            current_bps: current(state, s),
+            current_bps: now,
             target_bps: 0,
             action: String::new(),
             choice,
         });
     }
-    let mut used = BTreeMap::<String, u32>::new();
-    // Weighted water filling. First respect the sleeve mix, then redistribute
-    // unused room to the remaining approved stocks across sleeves.
-    for (sleeve, limit) in MIX.into_iter().chain([("", TOTAL)]) {
-        let mut left = limit.min(plan.cash_bps);
-        while left > 0 {
-            let mut eligible = Vec::new();
-            let mut sum = 0;
-            for (i, t) in plan.targets.iter().enumerate() {
-                let max = if add.contains(&t.choice.symbol) {
-                    NAME
-                } else {
-                    NAME.min(t.current_bps)
-                };
-                if t.choice.desired_bps > 0
-                    && (sleeve.is_empty() || t.choice.sleeve == sleeve)
-                    && t.target_bps < max
-                    && used.get(&t.sector).copied().unwrap_or_default() < SECTOR
-                {
-                    let weight = t.choice.desired_bps.min(NAME);
-                    eligible.push((i, max, weight));
-                    sum += weight;
-                }
-            }
-            if sum == 0 {
-                break;
-            }
-            let amount = left;
-            for (i, max, weight) in eligible {
-                let t = &mut plan.targets[i];
-                let invested = used.entry(t.sector.clone()).or_default();
-                let delta = (amount * weight / sum)
-                    .max(1)
-                    .min(max - t.target_bps)
-                    .min(SECTOR - *invested)
-                    .min(left);
-                t.target_bps += delta;
-                *invested += delta;
-                left -= delta;
-                plan.cash_bps -= delta;
-            }
-            if left == amount {
-                break;
+    let all: Vec<_> = (0..keep.len()).collect();
+    for indices in groups.values() {
+        cap(&mut keep, indices, SECTOR);
+    }
+    // Individual holding weights can round up by a few basis points in total.
+    cap(&mut keep, &all, TOTAL);
+    let mut slots = MAX_NAMES.saturating_sub(
+        plan.targets
+            .iter()
+            .filter(|t| state.positions.contains_key(&t.choice.symbol) && t.choice.desired_bps > 0)
+            .count(),
+    );
+    for (i, t) in plan.targets.iter().enumerate() {
+        if increases[i] > 0 && !state.positions.contains_key(&t.choice.symbol) {
+            if slots == 0 || groups[&t.sector].iter().map(|&j| keep[j]).sum::<u32>() >= SECTOR {
+                increases[i] = 0;
+            } else {
+                slots -= 1;
             }
         }
     }
-    for t in &mut plan.targets {
+    for indices in groups.values() {
+        cap(
+            &mut increases,
+            indices,
+            SECTOR - indices.iter().map(|&i| keep[i]).sum::<u32>(),
+        );
+    }
+    cap(&mut increases, &all, TOTAL - keep.iter().sum::<u32>());
+    for (i, t) in plan.targets.iter_mut().enumerate() {
+        t.target_bps = keep[i] + increases[i];
+        plan.cash_bps -= t.target_bps;
         let held = state.positions.contains_key(&t.choice.symbol);
         t.action = match (held, t.target_bps) {
             (false, 0) => "SKIP",
@@ -147,6 +154,12 @@ pub fn allocate(
             _ => "HOLD",
         }
         .into();
+        if keep[i] < t.current_bps.min(t.choice.desired_bps) {
+            t.choice.reason = format!(
+                "Required exposure cut to {} bp under stock and sector limits. {}",
+                keep[i], t.choice.reason
+            );
+        }
     }
     let n = plan.targets.iter().filter(|t| t.target_bps > 0).count();
     if n < MIN_NAMES {
@@ -154,7 +167,7 @@ pub fn allocate(
     }
     if plan.cash_bps > 0 {
         plan.constraints.push(format!(
-            "{} bp without authorized stock or sector capacity.",
+            "{} bp left after approved targets and exposure limits.",
             plan.cash_bps
         ));
     }
@@ -173,7 +186,7 @@ mod tests {
             choices.push(Choice {
                 symbol,
                 sleeve: MIX[i % 3].0.into(),
-                desired_bps: 500,
+                desired_bps: 1000,
                 reason: "evidence".into(),
                 replaces: String::new(),
             });
@@ -186,11 +199,51 @@ mod tests {
         )
     }
     #[test]
+    fn sparse_sleeves_do_not_inflate_targets_or_fund_buys_with_implicit_sales() {
+        let mut state = State {
+            cash: 900.,
+            ..State::default()
+        };
+        state.positions.insert(
+            "OLD".into(),
+            crate::store::Position {
+                market_value: 100.,
+                ..Default::default()
+            },
+        );
+        let mut choices = plan(2, 2)
+            .targets
+            .into_iter()
+            .map(|t| t.choice)
+            .collect::<Vec<_>>();
+        choices[0].symbol = "OLD".into();
+        choices[1].symbol = "PFG".into();
+        choices[1].desired_bps = 500;
+        let p = allocate(
+            &state,
+            choices,
+            &BTreeMap::from([
+                ("OLD".into(), "software".into()),
+                ("PFG".into(), "finance".into()),
+            ]),
+            &BTreeSet::from(["PFG".into()]),
+        );
+        assert_eq!(p.targets[0].action, "HOLD");
+        assert_eq!(p.targets[1].target_bps, 500);
+        assert_eq!(p.cash_bps, 8500);
+    }
+
+    #[test]
     fn full_deployment_and_sector_caps() {
         for n in 1..=24 {
             for g in 1..=8 {
                 let p = plan(n, g);
-                assert!(p.targets.len() <= MAX_NAMES);
+                assert!(p.targets.iter().filter(|t| t.target_bps > 0).count() <= MAX_NAMES);
+                assert!(
+                    p.targets
+                        .iter()
+                        .all(|t| t.target_bps <= t.choice.desired_bps)
+                );
                 assert_eq!(
                     p.cash_bps + p.targets.iter().map(|t| t.target_bps).sum::<u32>(),
                     TOTAL
