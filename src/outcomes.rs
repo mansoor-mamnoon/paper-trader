@@ -145,6 +145,11 @@ pub fn entries(db: &Store, day: &str) -> Result<Entries> {
 }
 
 fn change(q: &Quote, start: NaiveDate, end: NaiveDate, open: f64) -> Option<f64> {
+    let mark = closing_value(q, start, end)?;
+    (open > 0.).then_some(mark / open - 1.)
+}
+
+pub(crate) fn closing_value(q: &Quote, start: NaiveDate, end: NaiveDate) -> Option<f64> {
     // Skip ambiguous split windows rather than mixing share units across feeds.
     if q.actions
         .iter()
@@ -152,18 +157,19 @@ fn change(q: &Quote, start: NaiveDate, end: NaiveDate, open: f64) -> Option<f64>
     {
         return None;
     }
-    let income: f64 = q
+    let income = q
         .actions
         .iter()
         .filter(|e| e.kind == "dividends" && date(e.date) > start && date(e.date) <= end)
-        .filter_map(|e| e.amount)
-        .sum();
+        .try_fold(0., |v, e| {
+            Some(v + e.amount.filter(|x| x.is_finite() && *x >= 0.)?)
+        })?;
     let close = q
         .bars
         .iter()
         .find(|b| date(b.at) == end && b.volume > 0.)?
         .close;
-    (open > 0. && close > 0.).then_some((close + income) / open - 1.)
+    (close.is_finite() && close > 0.).then_some(close + income)
 }
 pub fn score(
     db: &Store,
@@ -222,18 +228,22 @@ pub fn evidence(db: &Store, day: &str) -> Result<Value> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let trials = changes(db, day)?;
-    if bands.is_empty() && trials["scored"] == 0 {
+    let paired = crate::paired::scoring::summary(db, day)?;
+    if bands.is_empty() && trials["scored"] == 0 && paired.as_array().is_none_or(Vec::is_empty) {
         return Ok(Value::Null);
     }
-    Ok(json!({"ended_before":day,"five_session_forecasts":bands,
-        "rebalances_scored":trials["scored"],"mean_net_change_vs_hold_decimal":trials["mean_net"]}))
+    Ok(
+        json!({"ended_before":day,"five_session_forecasts":bands,"paired_fill_returns_decimal":paired,
+        "rebalances_scored":trials["scored"],"mean_net_change_vs_hold_decimal":trials["mean_net"]}),
+    )
 }
 
 pub fn summary(db: &Store) -> Result<Value> {
     let trials = changes(db, "9999-12-31")?;
+    let paired = crate::paired::scoring::summary(db, "9999-12-31")?;
     Ok(db.db.query_row("SELECT COUNT(*),COUNT(excess),AVG(CASE WHEN target>0 THEN excess END),AVG(CASE WHEN target=0 THEN excess END),
       AVG(CASE WHEN control THEN excess END), AVG((probability-(excess>0))*(probability-(excess>0))) FROM predictions",[],|r|{
-        Ok(json!({"changes":trials,"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
+        Ok(json!({"changes":trials,"paired":paired,"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
             "selected":r.get::<_,Option<f64>>(2)?,"skipped":r.get::<_,Option<f64>>(3)?,
             "buzz":r.get::<_,Option<f64>>(4)?,"brier":r.get::<_,Option<f64>>(5)?}))
     })?)

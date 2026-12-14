@@ -22,6 +22,7 @@ use crate::market::{self, Listing, Quote};
 use crate::metrics::{self, Lap, Metrics};
 use crate::models::Agent;
 use crate::news::{self, Headline};
+use crate::paired::scoring;
 use crate::sectors::{self, SECTORS};
 use crate::sentiment::Reader;
 use crate::store::{self, ENGINE, Entry, Order, SectorNote, State, Store};
@@ -729,7 +730,24 @@ pub fn run_with_snapshot(
     report.problems.extend(discovery.problems);
     let lap = Lap::quiet("books: settle and fill orders");
     let fills_before = store.fill_count()?;
-    let windows = feed.windows(&state);
+    let control = if measure {
+        scoring::previous(store, &state, cutoff)?
+    } else {
+        None
+    };
+    let requests = control.as_ref().map(|c| c.request(&state));
+    let windows = feed.windows(requests.as_ref().unwrap_or(&state));
+    // Diagnostic symbols must never expand the live research universe.
+    let mut extra = scoring::due(store, &day)?;
+    if let Some(requests) = &requests {
+        extra.extend(requests.pending.keys().cloned());
+    }
+    extra.retain(|s| !wanted.contains(s));
+    let extra_quotes = if extra.is_empty() {
+        BTreeMap::new()
+    } else {
+        fetch_prices(&extra).0
+    };
     let score_prices = feed.scoring_entries(store, &day)?;
     let settlement = store.begin_settlement(&state)?;
     if measure {
@@ -745,6 +763,7 @@ pub fn run_with_snapshot(
         .values()
         .find(|o| o.target_bps.is_some())
         .map(|o| o.at)
+        .or_else(|| control.as_ref().map(|_| state.last_at))
     {
         let session = crate::calendar::next(crate::execution::date(signal));
         let before = crate::execution::timestamp(session, 35) as f64;
@@ -759,7 +778,17 @@ pub fn run_with_snapshot(
                 broker::corporate_actions(store, &mut state, &s, q, before.min(at))?;
             }
         }
+        let initial = control.as_ref().map(|_| state.clone());
         crate::execution::execute(store, &mut state, &prices, at)?;
+        if let (Some(control), Some(initial)) = (control, initial) {
+            let fills = store.fills(store.fill_count()?.saturating_sub(fills_before))?;
+            control.capture(store, &initial, &prices, at, fills)?;
+        }
+    }
+    quotes.extend(extra_quotes);
+    scoring::score(store, &day, &quotes)?;
+    for s in extra {
+        quotes.remove(&s);
     }
     state.funding.advance(crate::execution::date(at));
     broker::settle_with_mergers(store, &mut state, &quotes, at, &discovery.mergers)?;

@@ -262,6 +262,8 @@ impl Store {
                 exit_reason TEXT);
             CREATE TABLE IF NOT EXISTS predictions(day TEXT,symbol TEXT,start TEXT,end TEXT,probability REAL,target INTEGER,control INTEGER,forecast TEXT,excess REAL,PRIMARY KEY(day,symbol));
             CREATE TABLE IF NOT EXISTS trade_trials(day TEXT,symbol TEXT,start TEXT,end TEXT,delta INTEGER,cost REAL,result REAL,PRIMARY KEY(day,symbol));
+            CREATE TABLE IF NOT EXISTS paired_trials(day TEXT PRIMARY KEY,body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS paired_scores(day TEXT,horizon INTEGER,end TEXT NOT NULL,observed TEXT,desk REAL,screen REAL,PRIMARY KEY(day,horizon));
             CREATE TABLE IF NOT EXISTS forward_marks(day TEXT PRIMARY KEY,nav REAL NOT NULL,price REAL NOT NULL,income REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS universes(day TEXT PRIMARY KEY,body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS reports (day TEXT PRIMARY KEY, at REAL, body TEXT);",

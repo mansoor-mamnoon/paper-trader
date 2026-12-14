@@ -1,5 +1,6 @@
 //! Unfunded price-screen comparison. Never share a journal or a pending queue
 //! with the account. The comparison is rebuilt solely from the saved decision.
+pub(crate) mod scoring;
 use crate::{
     desk::Report,
     execution::{self, Prices},
@@ -265,5 +266,109 @@ mod tests {
         assert!(state.pending.is_empty() && state.positions.is_empty());
         r.research.screen.day = "2026-12-10".into();
         assert!(design(&state, &r).is_none());
+    }
+
+    #[test]
+    fn compare_fills_with_hold_no_lookahead_or_partial_pairs() {
+        use crate::market::{Action, Bar, Quote};
+        let (state, r, prices) = fixture();
+        let db = Store::open(":memory:").unwrap();
+        db.put_report(&r.day, r.at, &serde_json::to_string(&r).unwrap())
+            .unwrap();
+        let mon = "2026-12-14".parse().unwrap();
+        let fri = "2026-12-18".parse().unwrap();
+        let at = timestamp(mon, 55) as f64;
+        let control = scoring::previous(&db, &state, mon).unwrap().unwrap();
+        let agent = vec![
+            Fill {
+                symbol: "X0".into(),
+                at: timestamp(mon, 35) as f64,
+                quantity: 3.,
+                side: "SELL".into(),
+                price: 9.98,
+                fee: 0.10,
+                ..Fill::default()
+            },
+            Fill {
+                symbol: "X1".into(),
+                at: timestamp(mon, 45) as f64,
+                quantity: 2.,
+                side: "BUY".into(),
+                price: 10.02,
+                ..Fill::default()
+            },
+        ];
+        control.capture(&db, &state, &prices, at, agent).unwrap();
+        // A retry cannot overwrite the executed desk quantities.
+        design(&state, &r)
+            .unwrap()
+            .capture(&db, &state, &prices, at, vec![])
+            .unwrap();
+        assert_eq!(db.fill_count().unwrap(), 0);
+        let bar = |day, close| Bar {
+            at: timestamp(day, 30) as f64,
+            close,
+            volume: 1.,
+            ..Bar::default()
+        };
+        let mut quotes: BTreeMap<_, _> = prices
+            .keys()
+            .map(|s| {
+                (
+                    s.clone(),
+                    Quote {
+                        bars: vec![bar(mon, 10.), bar(fri, 10.)],
+                        ..Quote::default()
+                    },
+                )
+            })
+            .collect();
+        quotes.get_mut("X0").unwrap().bars[0].close = 8.;
+        quotes.get_mut("X1").unwrap().bars[0].close = 11.;
+        let missing = quotes.remove("X11").unwrap();
+        scoring::score(&db, "2026-12-14", &quotes).unwrap();
+        assert_eq!(scoring::summary(&db, "2026-12-15").unwrap()[0]["scored"], 0);
+        quotes.insert("X11".into(), missing);
+        scoring::score(&db, "2026-12-15", &quotes).unwrap();
+        let result = scoring::summary(&db, "2026-12-16").unwrap();
+        assert_eq!(result[0]["recorded"], 1);
+        assert_eq!(result.as_array().unwrap().len(), 1);
+        assert!((result[0]["desk_vs_hold"].as_f64().unwrap() - 0.0078).abs() < 1e-10);
+        assert_eq!(scoring::summary(&db, "2026-12-15").unwrap()[0]["scored"], 0);
+        assert!(scoring::due(&db, "2026-12-17").unwrap().is_empty());
+        let dividend = |day| Action {
+            kind: "dividends".into(),
+            date: timestamp(day, 30) as f64,
+            amount: Some(0.50),
+            numerator: None,
+            denominator: None,
+        };
+        quotes.get_mut("X1").unwrap().actions = vec![dividend(mon), dividend(fri)];
+        scoring::score(&db, "2026-12-18", &quotes).unwrap();
+        let five = &scoring::summary(&db, "2026-12-19").unwrap()[1];
+        assert!((five["desk_vs_hold"].as_f64().unwrap() - 0.0008).abs() < 1e-10);
+        let screen = five["screen_vs_hold"].as_f64().unwrap();
+        assert!((five["desk_vs_screen"].as_f64().unwrap() - 0.0008 + screen).abs() < 1e-10);
+    }
+
+    #[test]
+    fn missing_execution_window_never_becomes_a_flat_position() {
+        let (state, r, mut prices) = fixture();
+        let db = Store::open(":memory:").unwrap();
+        prices.remove("X11");
+        let at = timestamp("2026-12-14".parse().unwrap(), 55) as f64;
+        design(&state, &r)
+            .unwrap()
+            .capture(&db, &state, &prices, at, vec![])
+            .unwrap();
+        assert!(scoring::due(&db, "2026-12-18").unwrap().is_empty());
+        let body: String = db
+            .db
+            .query_row("SELECT body FROM paired_trials", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["missing_windows"],
+            json!(["X11"])
+        );
     }
 }
