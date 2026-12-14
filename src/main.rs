@@ -17,6 +17,13 @@ enum Cli {
         #[arg(long)]
         cache: String,
     },
+    /// Check missing statements in a dashboard snapshot against local filings
+    Coverage {
+        #[arg(long)]
+        cache: String,
+        #[arg(long)]
+        state: String,
+    },
     /// Cache dated SEC financial records for the historical stock universe
     Filings {
         /// Additional ticker symbols separated by commas
@@ -137,6 +144,14 @@ fn main() -> Result<()> {
                     std::path::Path::new(&cache)
                 )?)?
             );
+            Ok(())
+        }
+        Cli::Coverage { cache, state } => {
+            let audit = paper_trader::filings::coverage(
+                std::path::Path::new(&cache),
+                std::path::Path::new(&state),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&audit)?);
             Ok(())
         }
         Cli::Filings { cache, extra } => {

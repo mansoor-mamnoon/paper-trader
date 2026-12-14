@@ -1,7 +1,7 @@
 //! Compact local archive of reported facts. Keep every filing date and revision,
 //! then select the available version separately at each research cutoff.
 use crate::{http, issuers, study};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, path::Path, time::Duration};
 
@@ -28,17 +28,62 @@ fn compact(mut data: Value, cik: u64) -> Option<Value> {
     )
 }
 
+fn valid_symbol(s: &str) -> bool {
+    s.len() <= 12
+        && s.starts_with(|c: char| c.is_ascii_uppercase())
+        && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'.')
+}
+
+/// Only revisit gaps. A cache collected later cannot replace the decision record.
+pub fn coverage(root: &Path, state: &Path) -> Result<Value> {
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(state)?)?;
+    let report: crate::desk::Report = serde_json::from_value(snapshot["latest"].take())?;
+    let day = report.day.parse()?;
+    ensure!(!report.cards.is_empty(), "no research cards");
+    let mut gaps = Vec::new();
+    let mut recovered = 0;
+    for card in &report.cards {
+        let s = &card.symbol;
+        if report.research.financials.contains_key(s) {
+            continue;
+        }
+        ensure!(valid_symbol(s), "invalid symbol");
+        let path = root.join("sec").join(format!("{s}.json"));
+        let mut row = json!({"symbol":s,"card_name":card.name});
+        if path.try_exists()? {
+            let data: Value = serde_json::from_slice(&fs::read(&path)?)?;
+            let cik = data["cik"]
+                .as_u64()
+                .filter(|v| *v > 0)
+                .context("missing CIK")?;
+            row["archive_issuer"] = data["issuer"].clone();
+            row["cik"] = json!(cik);
+            if report.research.issuers.get(s).is_some_and(|id| *id != cik) {
+                row["status"] = json!("issuer_mismatch");
+            } else if let Some(f) = crate::fundamentals::extract(&data, cik, day) {
+                row["status"] = json!("matched");
+                row["profitable"] = json!(f.profitable());
+                row["statement"] = json!(f);
+                recovered += 1;
+            } else {
+                row["status"] = json!("no_eligible_statement");
+            }
+        } else {
+            row["status"] = json!("no_archived_file");
+        }
+        gaps.push(row);
+    }
+    Ok(
+        json!({"day":day,"researched":report.cards.len(),"original_statements":report.cards.len()-gaps.len(),"additional_matches":recovered,"gaps":gaps}),
+    )
+}
+
 pub fn fetch(root: &Path, extra: &str) -> Result<()> {
     let dir = root.join("sec");
     fs::create_dir_all(&dir)?;
     let (_, mut symbols) = study::roster(root, true)?;
     for s in extra.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        ensure!(
-            s.len() <= 12
-                && s.as_bytes()[0].is_ascii_uppercase()
-                && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'.'),
-            "invalid extra symbol"
-        );
+        ensure!(valid_symbol(s), "invalid extra symbol");
         symbols.insert(s.to_owned());
     }
     let directory = issuers::directory()?;
@@ -100,6 +145,13 @@ pub fn fetch(root: &Path, extra: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn archive_names_are_local_tickers() {
+        assert!(valid_symbol("BRK.B"));
+        for name in ["", "../a", "/XYZ", ".FOO", "A/B", "A\\B"] {
+            assert!(!valid_symbol(name));
+        }
+    }
     #[test]
     fn preserves_revisions_and_rejects_mismatched_issuer() {
         let v = json!({"cik":9,"facts":{"us-gaap":{"Revenues":{"units":{"USD":[{"filed":"2020-01-01"},{"filed":"2021-01-01"}]}},"Other":true}}});
