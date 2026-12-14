@@ -29,25 +29,8 @@ fn fetch(url: &str) -> Result<String> {
     http::get(url, Duration::from_secs(15))
 }
 
-#[derive(Deserialize)]
-struct Issuer {
-    cik_str: u64,
-    ticker: String,
-}
-
 pub(crate) fn identities() -> Result<BTreeMap<String, u64>> {
-    let issuers: BTreeMap<String, Issuer> =
-        serde_json::from_str(&fetch("https://www.sec.gov/files/company_tickers.json")?)?;
-    let mut counts = BTreeMap::new();
-    for i in issuers.values() {
-        *counts.entry(i.cik_str).or_insert(0) += 1;
-    }
-    // A common-stock notice naming only the issuer cannot identify one of several classes.
-    Ok(issuers
-        .into_values()
-        .filter(|i| counts[&i.cik_str] == 1)
-        .map(|i| (i.ticker, i.cik_str))
-        .collect())
+    Ok(crate::issuers::directory()?.single_security)
 }
 
 static TERMS: LazyLock<Regex> = LazyLock::new(|| {
@@ -187,7 +170,7 @@ pub fn discover(state: &State, quotes: &BTreeMap<String, Quote>, day: &str, at: 
         match identities() {
             Ok(ids) => {
                 for symbol in state.positions.keys().chain(state.pending.keys()) {
-                    if let Some(&cik) = ids.get(symbol) {
+                    if let Some(&cik) = ids.get(&symbol.replace('.', "-")) {
                         result.identities.insert(symbol.clone(), cik);
                     }
                 }
