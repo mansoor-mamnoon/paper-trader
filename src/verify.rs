@@ -149,6 +149,8 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
             let original: Report = serde_json::from_str(&body)?;
             ensure!(
                 original_day == day
+                    && r.research.screen == original.research.screen
+                    && r.research.prior_results == original.research.prior_results
                     && r.research.forecasts == original.research.forecasts
                     && r.research.financials == original.research.financials,
                 "saved research changed during the vote"
