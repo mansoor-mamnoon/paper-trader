@@ -45,6 +45,9 @@ pub trait Feed {
     ) -> BTreeMap<String, crate::fundamentals::Financials> {
         BTreeMap::new()
     }
+    fn scoring_entries(&self, _store: &Store, _day: &str) -> Result<crate::outcomes::Entries> {
+        Ok(crate::outcomes::Entries::new())
+    }
     fn windows(&self, _state: &State) -> crate::execution::Prices {
         crate::execution::Prices::new()
     }
@@ -82,6 +85,9 @@ impl Feed for Live {
         day: &str,
     ) -> BTreeMap<String, crate::fundamentals::Financials> {
         crate::fundamentals::research(symbols, day.parse().expect("session date"))
+    }
+    fn scoring_entries(&self, store: &Store, day: &str) -> Result<crate::outcomes::Entries> {
+        crate::outcomes::entries(store, day)
     }
     fn windows(&self, state: &State) -> crate::execution::Prices {
         crate::execution::fetch(state)
@@ -686,8 +692,9 @@ pub fn run_with_snapshot(
     let lap = Lap::quiet("books: settle and fill orders");
     let fills_before = store.fill_count()?;
     let windows = feed.windows(&state);
+    let score_prices = feed.scoring_entries(store, &day)?;
     let settlement = store.begin_settlement(&state)?;
-    crate::outcomes::score(store, &day, &quotes)?;
+    crate::outcomes::score(store, &day, &quotes, &score_prices)?;
     take_over(store, &mut state, at)?;
     audit_pending_exits(store, brain, &mut state, at)?;
     validate_pending(store, &mut state, at)?;

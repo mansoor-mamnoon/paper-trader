@@ -86,8 +86,11 @@ pub fn date(at: f64) -> NaiveDate {
 }
 
 fn parse(body: &Value, day: NaiveDate) -> Option<Window> {
+    parse_window(body, day, "EQUITY")
+}
+fn parse_window(body: &Value, day: NaiveDate, kind: &str) -> Option<Window> {
     let r = &body["chart"]["result"][0];
-    if r["meta"]["currency"] != "USD" || r["meta"]["instrumentType"] != "EQUITY" {
+    if r["meta"]["currency"] != "USD" || r["meta"]["instrumentType"] != kind {
         return None;
     }
     let q = &r["indicators"]["quote"][0];
@@ -119,14 +122,36 @@ pub fn fetch(state: &State) -> Prices {
         .into_iter()
         .collect();
     let whole = std::env::var("PAPER_TRADER_WHOLE_ONLY").unwrap_or_default();
-    parallel::map(&symbols,4,|s|{
-        let ticker=http::encode(&s.replace('.',"-"));
-        let url=format!("https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=5m&includePrePost=false&period1={}&period2={}",timestamp(day,30),timestamp(day,55));
-        let body=http::get_retry(&url,Duration::from_secs(15),2).ok()?;
-        let mut window=parse(&serde_json::from_str(&body).ok()?,day)?;
-        window.whole_only=whole.split(',').any(|v|v.trim()==s.as_str());
-        Some(((*s).clone(),window))
-    }).into_iter().flatten().collect()
+    parallel::map(&symbols, 4, |s| {
+        if s.as_str() == "SPY" {
+            return None;
+        }
+        let mut w = window(s, day)?;
+        w.whole_only = whole.split(',').any(|v| v.trim() == s.as_str());
+        Some(((*s).clone(), w))
+    })
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+pub fn window(symbol: &str, day: NaiveDate) -> Option<Window> {
+    let ticker = http::encode(&symbol.replace('.', "-"));
+    let url = format!(
+        "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=5m&includePrePost=false&period1={}&period2={}",
+        timestamp(day, 30),
+        timestamp(day, 55)
+    );
+    let body = http::get_retry(&url, Duration::from_secs(15), 2).ok()?;
+    let data: Value = serde_json::from_str(&body).ok()?;
+    if data["chart"]["result"][0]["meta"]["symbol"] != symbol.replace('.', "-") {
+        return None;
+    }
+    if symbol == "SPY" {
+        parse_window(&data, day, "ETF")
+    } else {
+        parse(&data, day)
+    }
 }
 
 fn floor(q: f64, whole: bool) -> f64 {

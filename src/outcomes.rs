@@ -41,20 +41,54 @@ pub fn due(db: &Store, day: &str) -> Result<BTreeSet<String>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
-fn change(q: &Quote, start: NaiveDate, end: NaiveDate) -> Option<f64> {
-    let open = q
-        .bars
+pub type Entries = BTreeMap<(String, NaiveDate), f64>;
+pub fn entries(db: &Store, day: &str) -> Result<Entries> {
+    let mut stmt=db.db.prepare("SELECT DISTINCT symbol,start FROM predictions WHERE end<=? AND excess IS NULL AND end>=date(?,'-30 days')")?;
+    let mut needed = BTreeSet::new();
+    for pair in stmt.query_map([day, day], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })? {
+        let (s, d) = pair?;
+        let start = d.parse()?;
+        needed.insert((s, start));
+        needed.insert(("SPY".to_owned(), start));
+    }
+    let requests: Vec<_> = needed.into_iter().collect();
+    Ok(crate::parallel::map(&requests, 4, |k| {
+        Some((k.clone(), crate::execution::window(&k.0, k.1)?.buy?))
+    })
+    .into_iter()
+    .flatten()
+    .collect())
+}
+
+fn change(q: &Quote, start: NaiveDate, end: NaiveDate, open: f64) -> Option<f64> {
+    // Skip ambiguous split windows rather than mixing share units across feeds.
+    if q.actions
         .iter()
-        .find(|b| date(b.at) == start && b.volume > 0.)?
-        .open;
+        .any(|e| e.kind == "splits" && date(e.date) > start && date(e.date) <= end)
+    {
+        return None;
+    }
+    let income: f64 = q
+        .actions
+        .iter()
+        .filter(|e| e.kind == "dividends" && date(e.date) > start && date(e.date) <= end)
+        .filter_map(|e| e.amount)
+        .sum();
     let close = q
         .bars
         .iter()
         .find(|b| date(b.at) == end && b.volume > 0.)?
         .close;
-    (open > 0.).then_some(close / open - 1.)
+    (open > 0. && close > 0.).then_some((close + income) / open - 1.)
 }
-pub fn score(db: &Store, day: &str, quotes: &BTreeMap<String, Quote>) -> Result<()> {
+pub fn score(
+    db: &Store,
+    day: &str,
+    quotes: &BTreeMap<String, Quote>,
+    entries: &Entries,
+) -> Result<()> {
     let Some(spy) = quotes.get("SPY") else {
         return Ok(());
     };
@@ -73,8 +107,10 @@ pub fn score(db: &Store, day: &str, quotes: &BTreeMap<String, Quote>) -> Result<
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, s, start, end) in rows {
         let (a, b) = (start.parse()?, end.parse()?);
-        if let Some(asset) = quotes.get(&s).and_then(|q| change(q, a, b))
-            && let Some(index) = change(spy, a, b)
+        if let Some(&px) = entries.get(&(s.clone(), a))
+            && let Some(&ref_px) = entries.get(&("SPY".into(), a))
+            && let Some(asset) = quotes.get(&s).and_then(|q| change(q, a, b, px))
+            && let Some(index) = change(spy, a, b, ref_px)
         {
             db.db.execute(
                 "UPDATE predictions SET excess=? WHERE rowid=?",
@@ -120,10 +156,15 @@ mod tests {
             ..Quote::default()
         };
         let quotes = [("A".into(), q(120.)), ("SPY".into(), q(105.))].into();
-        score(&db, "2026-12-17", &quotes).unwrap();
+        let entries = Entries::from([(("A".into(), a), 110.), (("SPY".into(), a), 100.)]);
+        score(&db, "2026-12-17", &quotes, &entries).unwrap();
+        score(&db, "2026-12-18", &quotes, &Entries::new()).unwrap();
         assert_eq!(summary(&db).unwrap()["scored"], 0);
-        score(&db, "2026-12-18", &quotes).unwrap();
+        score(&db, "2026-12-18", &quotes, &entries).unwrap();
         assert_eq!(summary(&db).unwrap()["brier"], 0.25);
-        assert!((summary(&db).unwrap()["selected"].as_f64().unwrap() - 0.15).abs() < 1e-9);
+        assert!(
+            (summary(&db).unwrap()["selected"].as_f64().unwrap() - (120. / 110. - 1.05)).abs()
+                < 1e-9
+        );
     }
 }
