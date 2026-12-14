@@ -593,6 +593,72 @@ mod tests {
     }
 
     #[test]
+    fn veto_or_insufficient_switch_edge_preserves_both_sides() {
+        let mut state = State {
+            cash: 900.,
+            ..State::default()
+        };
+        state.positions.insert(
+            "A".into(),
+            Position {
+                market_value: 100.,
+                quantity: 1.,
+                ..Position::default()
+            },
+        );
+        let mut research = Research::default();
+        let mut choices = vec![];
+        for (s, edge, desired, old) in [("A", 60, 0, ""), ("B", 100, 1000, "A")] {
+            research.forecasts.insert(
+                s.into(),
+                Forecast {
+                    beat_spy_pct: 60,
+                    excess_bps: edge,
+                    downside_bps: 200,
+                    quality: false,
+                    thesis: "trend".into(),
+                    invalidation: "reversal".into(),
+                },
+            );
+            choices.push(Choice {
+                symbol: s.into(),
+                sleeve: "momentum".into(),
+                desired_bps: desired,
+                replaces: old.into(),
+                reason: "stronger forecast".into(),
+            });
+        }
+        let sectors = BTreeMap::from([
+            ("A".into(), "chips".into()),
+            ("B".into(), "industry".into()),
+        ]);
+        let permitted = Permissions::from([
+            ("A".into(), vec!["momentum"]),
+            ("B".into(), vec!["momentum"]),
+        ]);
+        let review = |r: &Research, blocks| {
+            reconcile(&state, r, &choices, &sectors, &permitted, &blocks, None)
+        };
+        let kept = |plan: Plan| {
+            assert_eq!(plan.targets.len(), 1);
+            assert_eq!(plan.targets[0].action, "HOLD");
+            assert_eq!(plan.targets[0].target_bps, 1000);
+        };
+        kept(review(&research, BTreeMap::new()));
+        research.forecasts.get_mut("B").unwrap().excess_bps += 1;
+        assert_eq!(
+            review(&research, BTreeMap::new()).targets[1].action,
+            "REPLACE"
+        );
+        for s in ["A", "B"] {
+            kept(review(
+                &research,
+                BTreeMap::from([(s.to_owned(), "veto".to_owned())]),
+            ));
+        }
+    }
+
+    #[test]
     fn considers_new_positions_with_zero_cash_and_independently_checks_switches() {
         let mut state = State {
             cash: 0.,

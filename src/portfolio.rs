@@ -237,6 +237,50 @@ mod tests {
     }
 
     #[test]
+    fn overexposure_cuts_are_proportional_before_offering_new_risk() {
+        let mut state = State {
+            cash: 400.,
+            ..State::default()
+        };
+        let mut choices = vec![];
+        let mut sectors = BTreeMap::new();
+        for (i, bps) in [3000, 1500, 1500, 0].into_iter().enumerate() {
+            let s = format!("S{i}");
+            if bps > 0 {
+                state.positions.insert(
+                    s.clone(),
+                    crate::store::Position {
+                        market_value: f64::from(bps) / 10.,
+                        quantity: 1.,
+                        ..Default::default()
+                    },
+                );
+            }
+            sectors.insert(s.clone(), "software".into());
+            choices.push(Choice {
+                symbol: s,
+                sleeve: "retained".into(),
+                desired_bps: bps.max(1000),
+                replaces: String::new(),
+                reason: "Retain".into(),
+            });
+        }
+        let plan = allocate(&state, choices, &sectors, &BTreeSet::from(["S3".into()]));
+        assert_eq!(
+            plan.targets
+                .iter()
+                .map(|t| t.target_bps)
+                .collect::<Vec<_>>(),
+            [1000, 1000, 1000, 0]
+        );
+        assert!(
+            plan.targets[..3]
+                .iter()
+                .all(|t| t.choice.reason.contains("Required exposure cut"))
+        );
+    }
+
+    #[test]
     fn full_deployment_and_sector_caps() {
         for n in 1..=24 {
             for g in 1..=8 {
