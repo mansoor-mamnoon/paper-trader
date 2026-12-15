@@ -14,6 +14,9 @@ use serde_json::json;
 enum Cli {
     /// Compare large cash-generating businesses against sales and quality ranks
     CashLeaders {
+        /// Apply the same stress tests to the previously reported sales ranking
+        #[arg(long)]
+        sales_control: bool,
         #[arg(long)]
         cache: String,
     },
@@ -159,8 +162,14 @@ enum Cli {
 
 fn main() -> Result<()> {
     match Cli::parse() {
-        Cli::CashLeaders { cache } => {
-            let study = paper_trader::study::quality::cash_leaders(std::path::Path::new(&cache))?;
+        Cli::CashLeaders {
+            cache,
+            sales_control,
+        } => {
+            let study = paper_trader::study::quality::cash_leaders(
+                std::path::Path::new(&cache),
+                sales_control,
+            )?;
             println!("{}", serde_json::to_string_pretty(&study)?);
             Ok(())
         }

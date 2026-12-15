@@ -58,6 +58,7 @@ enum Trial {
     Quality,
     Persistence,
     Cash,
+    Sales,
 }
 
 pub fn run(root: &Path) -> Result<Value> {
@@ -68,8 +69,15 @@ pub fn persistence(root: &Path) -> Result<Value> {
     experiment(root, Trial::Persistence)
 }
 
-pub fn cash_leaders(root: &Path) -> Result<Value> {
-    experiment(root, Trial::Cash)
+pub fn cash_leaders(root: &Path, sales_control: bool) -> Result<Value> {
+    experiment(
+        root,
+        if sales_control {
+            Trial::Sales
+        } else {
+            Trial::Cash
+        },
+    )
 }
 
 impl Trial {
@@ -91,6 +99,7 @@ impl Trial {
                 "unrestricted_quality",
             ]),
             Self::Cash => books.extend(["matched_quality", "sales_size"]),
+            Self::Sales => books.extend(["matched_quality", "cash_size"]),
         }
         books
     }
@@ -100,6 +109,7 @@ impl Trial {
             Self::Quality => 0..4,
             Self::Persistence => 0..3,
             Self::Cash => 0..1,
+            Self::Sales => 1..2,
         }
     }
 
@@ -111,9 +121,8 @@ impl Trial {
                 let [sales, income, cash] = history.growth_floor?;
                 [sales, income, cash, v[3]]
             }
-            // Only the first column determines the primary score. The second
-            // and fourth columns hold the sales and price comparisons.
-            Self::Cash => [
+            // Cash and sales trials differ only in their primary ranking column.
+            Self::Cash | Self::Sales => [
                 f.net_income_usd.min(f.operating_cash_usd),
                 f.revenue_usd,
                 0.,
@@ -330,7 +339,8 @@ fn panel(
             let comparable = ranks(&matched, 0..4);
             let comparison = match trial {
                 Trial::Persistence => ranks(&rows, 0..4),
-                Trial::Cash => ranks(&rows, 1..2),
+                Trial::Cash => ranks(&rows, Trial::Sales.primary()),
+                Trial::Sales => ranks(&rows, Trial::Cash.primary()),
                 Trial::Quality => vec![],
             };
             for (i, book) in books.iter().enumerate() {
@@ -344,7 +354,7 @@ fn panel(
                     let order = match names_of_books[i] {
                         "filtered_price" => &prices,
                         "matched_quality" => &comparable,
-                        "growth_and_price" | "sales_size" => &comparison,
+                        "growth_and_price" | "sales_size" | "cash_size" => &comparison,
                         "unrestricted_quality" => &previous,
                         _ => &ranking,
                     };
@@ -484,7 +494,10 @@ mod tests {
             ranks(&rows, Trial::Cash.primary()),
             ["BOTH", "CASH", "HIGH_PROFIT"]
         );
-        assert_eq!(ranks(&rows, 1..2), ["HIGH_PROFIT", "BOTH", "CASH"]);
+        assert_eq!(
+            ranks(&rows, Trial::Sales.primary()),
+            ["HIGH_PROFIT", "BOTH", "CASH"]
+        );
     }
 
     #[test]
