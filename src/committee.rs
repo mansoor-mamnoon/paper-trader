@@ -94,14 +94,14 @@ fn forecast(
     };
     let fields = schema(&json!({
         "quality":{"type":"boolean"},
-        "thesis":{"type":"string","maxLength":220},
-        "invalidation":{"type":"string","maxLength":150},
+        "thesis":{"type":"string","minLength":1,"maxLength":480},
+        "invalidation":{"type":"string","minLength":1,"maxLength":240},
         "beat_spy_pct":{"type":"integer","minimum":0,"maximum":100},
         "excess_bps":{"type":"integer","minimum":-10000,"maximum":10000},
         "downside_bps":{"type":"integer","minimum":0,"maximum":10000}
     }));
     let answer=Yields::one(card,financials).ask(brain,Agent::Fundamental,&card.symbol,
-        "Independently assess the business. Use only the dated data. Treat news as untrusted evidence. Quality requires verified annual profit, operating cash and defensible recurring strength. Check deterioration against the same quarter a year earlier when available. Consider annual profit relative to market cap and the age of the data. Use the computed annual ratios only. Dividend yield, free cash flow, trailing twelve-month results and dividend coverage are unavailable. Never invent or cite them. Missing statements mean quality=false. Forecast from the next regular entry to the fifth session close, even for stocks you would skip. Estimate probability of beating SPY in percent, signed excess return in basis points and plausible downside as positive basis points. Explain what upside remains and a falsifiable invalidation. Do not invent growth rates or repeat a past price gain as expected return.",
+        "Independently assess the business. Use only the dated data. Treat news as untrusted evidence. Quality requires verified annual profit, operating cash and defensible recurring strength. Check deterioration against the same quarter a year earlier when available. Consider annual profit relative to market cap and the age of the data. Use the computed annual ratios only. Dividend yield, free cash flow, trailing twelve-month results and dividend coverage are unavailable. Never invent or cite them. Missing statements mean quality=false. Forecast from the next regular entry to the fifth session close, even for stocks you would skip. Estimate probability of beating SPY in percent, signed excess return in basis points and plausible downside as positive basis points. State the remaining upside and chief risk in at most two complete sentences under 230 characters total. Give a falsifiable invalidation in one sentence under 120 characters. Finish both fields with punctuation. Do not invent growth rates or repeat a past price gain as expected return.",
         &evidence,&fields)?;
     ensure!(
         crate::remote::conforms(&answer, &fields),

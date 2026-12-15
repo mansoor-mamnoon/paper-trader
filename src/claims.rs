@@ -1,5 +1,5 @@
 //! Check explicit annual yield percentages against the fiscal data supplied
-//! to this decision. This is intentionally a narrow check of named ratios.
+//! to this decision and detect likely clipping of forecast explanations.
 use crate::{
     agents::Card,
     desk::Report,
@@ -79,7 +79,13 @@ impl Yields {
         None
     }
 
-    fn findings(&self, role: Agent, subject: &str, response: &Value) -> BTreeMap<String, String> {
+    fn findings(
+        &self,
+        role: Agent,
+        subject: &str,
+        response: &Value,
+        schema: &Value,
+    ) -> BTreeMap<String, String> {
         let mut issues = BTreeMap::new();
         let mut inspect = |s: &str, text: &Value| {
             if let Some(reason) = text.as_str().and_then(|t| self.mismatch(s, t)) {
@@ -88,6 +94,22 @@ impl Yields {
         };
         if role == Agent::Fundamental {
             inspect(subject, &response["thesis"]);
+            inspect(subject, &response["invalidation"]);
+            for field in ["thesis", "invalidation"] {
+                let Some(limit) = schema["properties"][field]["maxLength"].as_u64() else {
+                    continue;
+                };
+                let text = response[field].as_str().unwrap_or_default();
+                let n = text.chars().count() as u64;
+                if text.trim().is_empty()
+                    || n > limit
+                    || (n == limit && !text.trim_end().ends_with(['.', '!', '?']))
+                {
+                    issues.entry(subject.to_owned()).or_default().push_str(&format!(
+                        " The {field} appears incomplete. Write one short complete sentence well below {limit} characters."
+                    ));
+                }
+            }
         } else if role == Agent::Manager && subject == "portfolio" {
             for row in response["choices"].as_array().into_iter().flatten() {
                 if let Some(s) = row["symbol"].as_str() {
@@ -116,26 +138,27 @@ impl Yields {
             "{system} Annual yield fields already use percentage points. Do not multiply by 100. Prefer explaining the implication without quoting a yield."
         );
         let mut answer = brain.ask(role, subject, &system, user, schema)?;
-        let mut issues = self.findings(role, subject, &answer);
+        let mut issues = self.findings(role, subject, &answer, schema);
         if issues.is_empty() {
             return Ok(answer);
         }
         let corrections = issues.values().cloned().collect::<Vec<_>>().join(" ");
         let corrected = format!(
-            "{user}\nArithmetic check from the supplied fiscal data. {corrections} Reassess the decision from the original evidence. Return the entire answer again. Omit yield figures from your explanation."
+            "{user}\nEvidence check. {corrections} Reassess the decision from the original evidence. Return the entire answer again. Omit yield figures from your explanation."
         );
         answer = brain.ask(role, subject, &system, &corrected, schema)?;
         ensure!(
             crate::remote::conforms(&answer, schema),
             "invalid corrected response"
         );
-        issues = self.findings(role, subject, &answer);
+        issues = self.findings(role, subject, &answer, schema);
         if issues.is_empty() {
             return Ok(answer);
         }
         ensure!(
             role != Agent::Fundamental,
-            "Unresolved valuation error for {subject}"
+            "Forecast rejected for {subject}. {}",
+            issues[subject].trim()
         );
         if role == Agent::Manager && subject == "portfolio" {
             // An omitted holding is protected by the existing reconciliation path.
@@ -266,6 +289,29 @@ mod tests {
         assert_eq!(notes[1], ("TEST", "Negative earnings yield (-6.8%)."));
         assert_eq!(notes[2].0, "NEXT");
         assert!(sample().mismatch(notes[1].0, notes[1].1).is_some());
+    }
+
+    #[test]
+    fn clipped_forecasts_get_one_retry_and_cannot_authorize_a_purchase() {
+        let spec =
+            json!({"properties":{"thesis":{"maxLength":12},"invalidation":{"maxLength":12}}});
+        let run = |brain: &Scripted| sample().ask(brain, Agent::Fundamental, "TEST", "", "", &spec);
+        let fixed = Scripted::new(|_, _, user, _| {
+            Ok(if user.contains("incomplete") {
+                json!({"thesis":"Sales rose.", "invalidation":"Costs swell."})
+            } else {
+                json!({"thesis":"Sales grew b", "invalidation":"Costs swell."})
+            })
+        });
+        assert_eq!(run(&fixed).unwrap()["thesis"], "Sales rose.");
+        assert_eq!(fixed.count(Agent::Fundamental), 2);
+        for bad in ["", "Revenue fell", "Longer than twelve."] {
+            let broken = Scripted::new(move |_, _, _, _| {
+                Ok(json!({"thesis":"Growth.", "invalidation":bad}))
+            });
+            assert!(run(&broken).is_err());
+            assert_eq!(broken.count(Agent::Fundamental), 2);
+        }
     }
 
     #[test]
