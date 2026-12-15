@@ -2,7 +2,7 @@
 //! information available at the prior close, before the simulated trade.
 use super::{Book, Membership, Tape};
 use crate::{
-    fundamentals::Financials,
+    fundamentals::{Financials, History},
     trend::{self, Observation},
 };
 use anyhow::{Context, Result, ensure};
@@ -29,10 +29,10 @@ fn factors(f: &Financials, o: &Observation) -> Option<[f64; 4]> {
 }
 
 /// Double the midrank to keep tied scores exact. Symbols break only final ties.
-fn ranks(rows: &BTreeMap<String, [f64; 4]>, price_only: bool) -> Vec<String> {
+fn ranks(rows: &BTreeMap<String, [f64; 4]>, columns: std::ops::Range<usize>) -> Vec<String> {
     let mut totals: BTreeMap<_, usize> = rows.keys().map(|s| (s, 0)).collect();
     let mut order: Vec<_> = rows.iter().collect();
-    for col in (if price_only { 3 } else { 0 })..4 {
+    for col in columns {
         order.sort_by(|(_, a), (_, b)| a[col].total_cmp(&b[col]));
         let mut start = 0;
         while start < order.len() {
@@ -51,9 +51,29 @@ fn ranks(rows: &BTreeMap<String, [f64; 4]>, price_only: bool) -> Vec<String> {
     names
 }
 
-type Reports = BTreeMap<String, BTreeMap<NaiveDate, Financials>>;
+type Reports = BTreeMap<String, BTreeMap<NaiveDate, History>>;
 
 pub fn run(root: &Path) -> Result<Value> {
+    experiment(root, false)
+}
+
+pub fn persistence(root: &Path) -> Result<Value> {
+    experiment(root, true)
+}
+
+fn strategies(persistent: bool) -> &'static [&'static str] {
+    if persistent {
+        &STRATEGIES
+    } else {
+        &STRATEGIES[..7]
+    }
+}
+
+fn primary(persistent: bool) -> std::ops::Range<usize> {
+    if persistent { 0..3 } else { 0..4 }
+}
+
+fn experiment(root: &Path, persistent: bool) -> Result<Value> {
     let (roster, symbols) = super::roster(root, false)?;
     let last: NaiveDate = "2026-12-11".parse()?;
     let (tape, missing) = super::prices(root, &symbols, false, last)?;
@@ -85,7 +105,7 @@ pub fn run(root: &Path) -> Result<Value> {
                 .range(..=date)
                 .next_back()
                 .is_some_and(|(_, names)| names.contains(*s))
-                && let Ok(f) = crate::fundamentals::checked(&v, cik, date)
+                && let Ok(f) = crate::fundamentals::checked_history(&v, cik, date)
             {
                 reports.insert(date, f);
             }
@@ -102,6 +122,7 @@ pub fn run(root: &Path) -> Result<Value> {
             name,
             start.parse()?,
             end.parse()?,
+            persistent,
         )?);
     }
     let extended = panel(
@@ -111,10 +132,11 @@ pub fn run(root: &Path) -> Result<Value> {
         "continuation",
         "2018-01-01".parse()?,
         last,
+        persistent,
     )?;
     let base = panels.last().context("missing continuous book")?;
     let mut extension = json!({"start_close":"2026-08-31","end_close":last});
-    for key in STRATEGIES.into_iter().chain(["spy"]) {
+    for key in strategies(persistent).iter().copied().chain(["spy"]) {
         let end = extended[key]["return"]
             .as_f64()
             .context("missing extension")?;
@@ -131,7 +153,7 @@ pub fn run(root: &Path) -> Result<Value> {
     )
 }
 
-const STRATEGIES: [&str; 7] = [
+const STRATEGIES: [&str; 10] = [
     "quarterly",
     "stress",
     "monthly",
@@ -139,6 +161,9 @@ const STRATEGIES: [&str; 7] = [
     "shift_two",
     "filtered_price",
     "price_only",
+    "matched_quality",
+    "growth_and_price",
+    "unrestricted_quality",
 ];
 
 fn rebalance(index: usize, month: u32, first: bool) -> bool {
@@ -162,6 +187,7 @@ fn exclusions(
     from: NaiveDate,
     to: NaiveDate,
     years: f64,
+    persistent: bool,
 ) -> Value {
     let symbols = selections
         .values()
@@ -175,7 +201,7 @@ fn exclusions(
             let orders = schedule.get(&b.day).map(|(observations, rows)| {
                 let mut reduced = rows.clone();
                 reduced.remove(*omit);
-                let order = ranks(&reduced, false);
+                let order = ranks(&reduced, primary(persistent));
                 let refs = order.iter().map(|s| (s, &observations[s])).collect();
                 trend::select(observations, refs, 12, |s| book.shares.contains_key(s))
             });
@@ -193,10 +219,14 @@ fn panel(
     name: &str,
     from: NaiveDate,
     to: NaiveDate,
+    persistent: bool,
 ) -> Result<Value> {
     let spy = &tape["SPY"];
     let mut index = Book::start();
-    let mut books: [Book; 7] = std::array::from_fn(|_| Book::start());
+    let names_of_books = strategies(persistent);
+    let mut books: Vec<_> = names_of_books.iter().map(|_| Book::start()).collect();
+    let mut histories = 0;
+    let mut quarterly_comparisons = BTreeMap::new();
     let mut months = BTreeMap::new();
     let (mut days, mut universe, mut covered, mut qualified, mut decisions) = (0, 0, 0, 0, 0);
     let mut picks_log = BTreeMap::new();
@@ -206,7 +236,7 @@ fn panel(
         .filter(|p| p[1].day >= from && p[1].day <= to)
     {
         let (day, next) = (pair[0].day, pair[1].day);
-        let mut trades: [Option<Vec<String>>; 7] = std::array::from_fn(|_| None);
+        let mut trades = vec![None; books.len()];
         if day.month() != next.month() {
             let names = &roster
                 .range(..=day)
@@ -224,10 +254,14 @@ fn panel(
             let mut included = std::collections::BTreeSet::new();
             let before = covered;
             let mut rows = BTreeMap::new();
+            let mut quality = BTreeMap::new();
+            let mut matched = BTreeMap::new();
             universe += names.len();
             decisions += 1;
             for (s, o) in &observations {
-                if let Some(f) = reports.get(s).and_then(|m| m.get(&day)) {
+                if let Some(history) = reports.get(s).and_then(|m| m.get(&day)) {
+                    let f = &history.latest;
+                    histories += usize::from(history.growth_floor.is_some());
                     ensure!(
                         f.filed < day && f.newer_quarter.as_ref().is_none_or(|q| q.filed < day),
                         "post-cutoff filing for {s}"
@@ -236,7 +270,15 @@ fn panel(
                     if let Some(v) = factors(f, o)
                         && included.insert(f.cik)
                     {
-                        rows.insert(s.clone(), v);
+                        if persistent {
+                            quality.insert(s.clone(), v);
+                            if let Some([sales, income, cash]) = history.growth_floor {
+                                rows.insert(s.clone(), [sales, income, cash, v[3]]);
+                                matched.insert(s.clone(), v);
+                            }
+                        } else {
+                            rows.insert(s.clone(), v);
+                        }
                     }
                 }
             }
@@ -245,8 +287,15 @@ fn panel(
                 "insufficient dated issuer coverage on {day}"
             );
             qualified += rows.len();
-            let ranking = ranks(&rows, false);
-            let prices = ranks(&rows, true);
+            let ranking = ranks(&rows, primary(persistent));
+            let prices = ranks(&rows, 3..4);
+            let previous = ranks(&quality, 0..4);
+            let comparable = ranks(&matched, 0..4);
+            let combined = if persistent {
+                ranks(&rows, 0..4)
+            } else {
+                vec![]
+            };
             for (i, book) in books.iter().enumerate() {
                 if !rebalance(i, next.month(), days == 0) {
                     continue;
@@ -255,12 +304,24 @@ fn panel(
                 let picks = if i == 6 {
                     trend::with_buffer(&observations, 12, held)
                 } else {
-                    let order = if i == 5 { &prices } else { &ranking };
+                    let order = match names_of_books[i] {
+                        "filtered_price" => &prices,
+                        "matched_quality" => &comparable,
+                        "growth_and_price" => &combined,
+                        "unrestricted_quality" => &previous,
+                        _ => &ranking,
+                    };
                     let refs = order.iter().map(|s| (s, &observations[s])).collect();
                     trend::select(&observations, refs, 12, held)
                 };
                 if i == 0 {
                     picks_log.insert(next, picks.clone());
+                }
+                if persistent && name == "continuous" && i >= 7 {
+                    quarterly_comparisons
+                        .entry(names_of_books[i])
+                        .or_insert_with(BTreeMap::new)
+                        .insert(next, picks.clone());
                 }
                 trades[i] = Some(picks);
             }
@@ -291,9 +352,15 @@ fn panel(
         "spy":index.stats(years),"quarterly_vs_spy":super::sensitivity(&months.into_values().collect::<Vec<_>>(),years)});
     if !schedule.is_empty() {
         result["excluding_each_stock_cagr"] =
-            exclusions(tape, &schedule, &picks_log, from, to, years);
+            exclusions(tape, &schedule, &picks_log, from, to, years, persistent);
     }
-    for (key, book) in STRATEGIES.iter().zip(books) {
+    if persistent {
+        result["matched_history_months"] = json!(histories);
+        if !quarterly_comparisons.is_empty() {
+            result["comparison_entries"] = json!(quarterly_comparisons);
+        }
+    }
+    for (key, book) in names_of_books.iter().zip(books) {
         result[*key] = book.stats(years);
     }
     Ok(result)
@@ -368,7 +435,8 @@ mod tests {
             ("BBB".into(), [1., 1., 1., 5.]),
             ("CCC".into(), [2., 2., 2., -1.]),
         ]);
-        assert_eq!(ranks(&rows, false), ["CCC", "BBB", "AAA"]);
-        assert_eq!(ranks(&rows, true), ["BBB", "AAA", "CCC"]);
+        assert_eq!(ranks(&rows, 0..4), ["CCC", "BBB", "AAA"]);
+        assert_eq!(ranks(&rows, 3..4), ["BBB", "AAA", "CCC"]);
+        assert_eq!(ranks(&rows, primary(true)), ["CCC", "AAA", "BBB"]);
     }
 }

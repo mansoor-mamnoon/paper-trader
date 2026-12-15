@@ -12,6 +12,11 @@ use serde_json::json;
 #[derive(Parser)]
 #[command(version, about)]
 enum Cli {
+    /// Compare sustained growth with quality on the same three-year histories
+    Persistence {
+        #[arg(long)]
+        cache: String,
+    },
     /// Compare quarterly stock ranks using cached SEC filings and prices
     Quality {
         #[arg(long)]
@@ -149,6 +154,11 @@ enum Cli {
 
 fn main() -> Result<()> {
     match Cli::parse() {
+        Cli::Persistence { cache } => {
+            let study = paper_trader::study::quality::persistence(std::path::Path::new(&cache))?;
+            println!("{}", serde_json::to_string_pretty(&study)?);
+            Ok(())
+        }
         Cli::Quality { cache } => {
             println!(
                 "{}",
