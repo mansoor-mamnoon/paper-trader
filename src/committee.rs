@@ -1,4 +1,5 @@
 //! Daily whole-book ballot and independent review. Model outputs are proposals.
+pub(crate) mod rotation;
 use crate::{
     agents::{self, Card},
     claims::Yields,
@@ -432,13 +433,15 @@ fn review_changes(
     brain: &dyn Brain,
     yields: &Yields,
     brief: &str,
+    research: &Research,
     plan: &Plan,
     blocks: &mut BTreeMap<String, String>,
 ) -> Result<String> {
     let book = format!(
-        "{}\nTarget trading at fixed marks {}. Estimated cost is in basis points of total account equity. Check if the additional sales and their replacements justify both sides of trading costs. Avoid rotating on small forecast differences alone.",
+        "{}\nTarget trading at fixed marks {}. Estimated cost is in basis points of total account equity. Check if the additional sales and their replacements justify both sides of trading costs. Unpaired sales compared with the mix of purchase increases {}. net_advantage_bps compares five-session forecasts per dollar switched after both costs. If zero or negative, require a specific risk or thesis reason to approve that reduction. Mandatory limits still apply. These estimates are uncalibrated.",
         review_book(plan)?,
-        serde_json::to_string(&plan.turnover())?
+        serde_json::to_string(&plan.turnover())?,
+        serde_json::to_string(&rotation::compare(plan, research, |_| false))?
     );
     let mut notes = Vec::new();
     let mut reviewed = 0;
@@ -595,7 +598,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         }
         let proposal = reconcile(state, r, &choices, &sectors, &permitted, &blocks, None);
         let earlier = blocks.len();
-        let review_summary = review_changes(brain, &yields, &brief, &proposal, &mut blocks)?;
+        let review_summary = review_changes(brain, &yields, &brief, r, &proposal, &mut blocks)?;
         let vetoed = blocks.len() > earlier;
         let mut plan = reconcile(
             state,
@@ -636,8 +639,9 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         }
         if retry {
             feedback = format!(
-                "\nRevise the full ballot once. You requested {requested} bp. Here is the checked result. Fill remaining cash with supported names within caps where possible. Preserve vetoes and name every incumbent. Compare additional sales with retaining the existing shares. Avoid needless round trips. Estimated turnover and costs in account basis points {}. {}",
+                "\nRevise the full ballot once. You requested {requested} bp. Here is the checked result. Fill remaining cash with supported names within caps where possible. Preserve vetoes and name every incumbent. Compare additional sales with retaining the existing shares. Avoid needless round trips. Estimated turnover and costs in account basis points {}. Forecast advantage per dollar switched into the purchase mix, net of round-trip costs {}. Justify any nonpositive switch with a specific risk or thesis change. {}",
                 serde_json::to_string(&plan.turnover())?,
+                serde_json::to_string(&rotation::compare(&plan, r, |_| false))?,
                 serde_json::to_string(&plan)?
             );
         }
