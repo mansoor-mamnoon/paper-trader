@@ -253,7 +253,13 @@ pub(crate) fn cap_only(state: &State, r: &Report, symbol: &str) -> Result<Value>
     plan.cash_bps = TOTAL
         .checked_sub(plan.targets.iter().map(|t| t.target_bps).sum())
         .context("would require cutting another purchase")?;
-    let sim = preview(&copy, &alternative)?;
+    let sim = if copy.pending.is_empty() {
+        check_targets(&copy, &alternative)?;
+        ensure!(copy.equity() > 0., "missing account value");
+        json!({"fills":0,"traded":0.,"cost":0.,"cash":copy.cash,"invested":1.-copy.cash/copy.equity()})
+    } else {
+        preview(&copy, &alternative)?
+    };
     ensure!(
         sim["fills"].as_u64() == Some(copy.pending.len() as u64),
         "remaining orders cannot all fill"
@@ -555,4 +561,88 @@ pub fn recheck(path: &str, day: &str, brain: &dyn crate::llm::Brain, early: bool
     Ok(
         json!({"day":day,"warnings":warnings,"independent_reviews":results,"calls":brain.take_calls()}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        agents::{Card, Facts},
+        portfolio::{Choice, Plan, Target},
+        store::{Order, Position},
+    };
+
+    #[test]
+    fn cap_only_keeps_the_required_cut_and_does_not_rewrite_orders() {
+        let day = "2026-12-14";
+        let at = crate::execution::timestamp(day.parse().unwrap(), 55) as f64;
+        for (shares, expected) in [(2., 1500), (1., 1000)] {
+            let mut state = State {
+                cash: 1000. - 100. * shares,
+                ..Default::default()
+            };
+            state.positions.insert(
+                "OLD".into(),
+                Position {
+                    symbol: "OLD".into(),
+                    quantity: shares,
+                    market_value: shares * 100.,
+                    sector: "chips".into(),
+                    ..Default::default()
+                },
+            );
+            state.pending.insert(
+                "OLD".into(),
+                Order {
+                    at,
+                    side: "SELL".into(),
+                    target_bps: Some(500),
+                    exit_checked: true,
+                    sector: "chips".into(),
+                    ..Default::default()
+                },
+            );
+            let mut report = Report {
+                at,
+                day: day.into(),
+                cards: vec![Card {
+                    symbol: "OLD".into(),
+                    sector: "chips".into(),
+                    facts: Facts {
+                        price: 100.,
+                        session_dates: vec![day.into()],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            report.research.plan = Some(Plan {
+                cash_bps: 9500,
+                targets: vec![Target {
+                    current_bps: crate::portfolio::current(&state, "OLD"),
+                    target_bps: 500,
+                    sector: "chips".into(),
+                    action: "TRIM".into(),
+                    choice: Choice {
+                        symbol: "OLD".into(),
+                        desired_bps: 500,
+                        sleeve: "retained".into(),
+                        replaces: String::new(),
+                        reason: "test".into(),
+                    },
+                }],
+                ..Default::default()
+            });
+            check_targets(&state, &report).unwrap();
+            let result = cap_only(&state, &report, "OLD").unwrap();
+            assert_eq!(result["target_bps"], expected);
+            assert_eq!(result["fills"], i32::from(shares > 1.));
+            assert_eq!(state.pending["OLD"].target_bps, Some(500));
+            let t = &mut report.research.plan.as_mut().unwrap().targets[0];
+            assert_eq!(t.target_bps, 500);
+            t.choice.replaces = "OLD".into();
+            assert!(cap_only(&state, &report, "OLD").is_err());
+        }
+    }
 }
