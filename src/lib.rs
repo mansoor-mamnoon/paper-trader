@@ -8,6 +8,7 @@ pub mod agents;
 pub mod bench;
 pub mod broker;
 pub mod buzz;
+pub mod cadence;
 pub mod calendar;
 pub mod cash_mergers;
 mod claims;

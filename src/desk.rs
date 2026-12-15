@@ -1209,6 +1209,7 @@ pub fn run_with_snapshot(
     report.metrics.stages.push(stage.end());
     if feed.whole_book() {
         let stage = Lap::start("financial statements and portfolio targets");
+        report.research.recent_fills = crate::cadence::recent(store, &day)?;
         report.research.prior_results = crate::outcomes::evidence(store, &day)?;
         report
             .research

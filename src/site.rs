@@ -37,12 +37,14 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
     } else {
         std::collections::BTreeMap::new()
     };
+    let mut reversals = json!({});
     let preview = if state.decided_session == day
         && !state.pending.is_empty()
         && latest["research"]["screen"]["day"] == day
         && latest["at"].as_f64() == Some(state.last_at)
     {
         let report = serde_json::from_str(&reports[0].1)?;
+        reversals = crate::cadence::reversals(store, &state, &report)?;
         crate::verify::preview(&state, &report)?
     } else {
         Value::Null
@@ -86,6 +88,7 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         "funding":{"settled":state.funding.settled(state.cash),"proceeds":state.funding.proceeds,"locked":state.funding.locked},
         "valuation_warnings":warnings,
         "flat_price_preview":preview,
+        "early_reversals":reversals,
         "forward":crate::forward::summary(store)?,
         "outcomes":crate::outcomes::summary(store)?,
         "pending": state.pending,

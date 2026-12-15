@@ -308,6 +308,7 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
                 original_day == day
                     && r.research.screen == original.research.screen
                     && r.research.prior_results == original.research.prior_results
+                    && r.research.recent_fills == original.research.recent_fills
                     && r.research.forecasts == original.research.forecasts
                     && r.research.issuers == original.research.issuers
                     && r.research.deals == original.research.deals
@@ -385,7 +386,7 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
         })
         .collect::<BTreeMap<_, _>>();
     Ok(
-        json!({"valuation_warnings":warnings,"hold_scenarios":holds,"flat_price_preview":preview(&state,&r)?,"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
+        json!({"early_reversals":crate::cadence::reversals(&db,&state,&r)?,"valuation_warnings":warnings,"hold_scenarios":holds,"flat_price_preview":preview(&state,&r)?,"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
         "forecast_count":r.research.forecasts.len(),"problems":r.problems,"plan":r.research.plan}),
     )
 }

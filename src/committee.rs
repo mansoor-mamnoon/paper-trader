@@ -29,6 +29,7 @@ pub struct Forecast {
 pub struct Research {
     pub screen: crate::risk::Screen,
     pub prior_results: Value,
+    pub recent_fills: BTreeMap<String, crate::cadence::RecentFill>,
     pub issuers: BTreeMap<String, u64>,
     pub deals: Option<crate::deals::Scan>,
     pub unavailable: BTreeMap<String, String>,
@@ -522,7 +523,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         let sleeves = allowed(c, day, r, &report.cards);
         sectors.insert(c.symbol.clone(), c.sector.clone());
         if !sleeves.is_empty() || state.positions.contains_key(&c.symbol) {
-            dossiers.push(json!({"symbol":c.symbol,"sector":c.sector,"now_bps":portfolio::current(state,&c.symbol),
+            dossiers.push(json!({"symbol":c.symbol,"sector":c.sector,"now_bps":portfolio::current(state,&c.symbol),"recent_fill":r.recent_fills.get(&c.symbol),
                 "sleeves_for_increase":sleeves,"transaction_filing":r.deals.as_ref().and_then(|d|d.notices.get(&c.symbol)),"max_buy_target_bps":r.screen.ceiling(&c.symbol),
                 "market_signal":r.screen.signals.get(&c.symbol),"correlated_with":r.screen.correlated.get(&c.symbol),
                 "numbers":agents::facts_line(&c.facts),
@@ -546,7 +547,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         &json!({"choices":{"type":"array","minItems":1,"maxItems":symbols.len().min(30),"items":choice}}),
     );
     let brief = format!(
-        "Date {day}. Unresolved transaction notices restrict exposure. A filing alone does not confirm a payout or justify a sale. Check the issuer role. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
+        "Date {day}. If reversing a recent_fill before its forecast ends, explain the new evidence, risk or net opportunity that warrants the change. A new forecast alone is insufficient. Prior costs are sunk. Apply required cap cuts regardless. Unresolved transaction notices restrict exposure. A filing alone does not confirm a payout or justify a sale. Check the issuer role. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
         r.screen.leaders,
         r.screen.retained,
         state.equity(),
@@ -697,7 +698,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan) -> Result<()
             continue;
         }
         candidates.insert(s, c);
-        files.push(json!({"symbol":s,"sector":c.sector,"existing_target":current,"max_extra_bps":max,
+        files.push(json!({"symbol":s,"sector":c.sector,"existing_target":current,"max_extra_bps":max,"recent_fill":report.research.recent_fills.get(s),
             "sector_room_bps":sector_room,"market_signal":report.research.screen.signals.get(s),"numbers":agents::facts_line(&c.facts),"forecast":report.research.forecasts.get(s),
             "financials":report.research.financials.get(s),"valuation":report.research.financials.get(s).and_then(|f| f.valuation(c.facts.market_cap)),"event":c.case,"objection":c.rebuttal,
             "headlines":c.headlines.iter().map(|h|(&h.day,&h.title)).collect::<Vec<_>>()}));
@@ -712,7 +713,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan) -> Result<()
     let files = serde_json::to_string(&files)?;
     let describe = |book: String| {
         format!(
-            "Date {}. Use only supplied fiscal-year ratios. Ignore unsupported claims of dividend yields, free cash flow or trailing twelve-month results. Unallocated {} bp. Available new slots {slots}. Reviewed book {book}. Eligible files {files}",
+            "Date {}. For a repurchase after a recent sale explain what changed and why the opportunity covers costs. Use only supplied fiscal-year ratios. Ignore unsupported claims of dividend yields, free cash flow or trailing twelve-month results. Unallocated {} bp. Available new slots {slots}. Reviewed book {book}. Eligible files {files}",
             report.day, plan.cash_bps
         )
     };
