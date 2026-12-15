@@ -1,4 +1,4 @@
-//! Profitability, growth and lagged price ranks. All four factors use
+//! Profitability, growth, scale and lagged price ranks. All factors use
 //! information available at the prior close, before the simulated trade.
 use super::{Book, Membership, Tape};
 use crate::{
@@ -53,27 +53,77 @@ fn ranks(rows: &BTreeMap<String, [f64; 4]>, columns: std::ops::Range<usize>) -> 
 
 type Reports = BTreeMap<String, BTreeMap<NaiveDate, History>>;
 
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum Trial {
+    Quality,
+    Persistence,
+    Cash,
+}
+
 pub fn run(root: &Path) -> Result<Value> {
-    experiment(root, false)
+    experiment(root, Trial::Quality)
 }
 
 pub fn persistence(root: &Path) -> Result<Value> {
-    experiment(root, true)
+    experiment(root, Trial::Persistence)
 }
 
-fn strategies(persistent: bool) -> &'static [&'static str] {
-    if persistent {
-        &STRATEGIES
-    } else {
-        &STRATEGIES[..7]
+pub fn cash_leaders(root: &Path) -> Result<Value> {
+    experiment(root, Trial::Cash)
+}
+
+impl Trial {
+    fn strategies(self) -> Vec<&'static str> {
+        let mut books = vec![
+            "quarterly",
+            "stress",
+            "monthly",
+            "shift_one",
+            "shift_two",
+            "filtered_price",
+            "price_only",
+        ];
+        match self {
+            Self::Quality => (),
+            Self::Persistence => books.extend([
+                "matched_quality",
+                "growth_and_price",
+                "unrestricted_quality",
+            ]),
+            Self::Cash => books.extend(["matched_quality", "sales_size"]),
+        }
+        books
+    }
+
+    fn primary(self) -> std::ops::Range<usize> {
+        match self {
+            Self::Quality => 0..4,
+            Self::Persistence => 0..3,
+            Self::Cash => 0..1,
+        }
+    }
+
+    fn inputs(self, history: &History, v: [f64; 4]) -> Option<[f64; 4]> {
+        let f = &history.latest;
+        Some(match self {
+            Self::Quality => v,
+            Self::Persistence => {
+                let [sales, income, cash] = history.growth_floor?;
+                [sales, income, cash, v[3]]
+            }
+            // Only the first column determines the primary score. The second
+            // and fourth columns hold the sales and price comparisons.
+            Self::Cash => [
+                f.net_income_usd.min(f.operating_cash_usd),
+                f.revenue_usd,
+                0.,
+                v[3],
+            ],
+        })
     }
 }
 
-fn primary(persistent: bool) -> std::ops::Range<usize> {
-    if persistent { 0..3 } else { 0..4 }
-}
-
-fn experiment(root: &Path, persistent: bool) -> Result<Value> {
+fn experiment(root: &Path, trial: Trial) -> Result<Value> {
     let (roster, symbols) = super::roster(root, false)?;
     let last: NaiveDate = "2026-12-11".parse()?;
     let (tape, missing) = super::prices(root, &symbols, false, last)?;
@@ -122,7 +172,7 @@ fn experiment(root: &Path, persistent: bool) -> Result<Value> {
             name,
             start.parse()?,
             end.parse()?,
-            persistent,
+            trial,
         )?);
     }
     let extended = panel(
@@ -132,11 +182,11 @@ fn experiment(root: &Path, persistent: bool) -> Result<Value> {
         "continuation",
         "2018-01-01".parse()?,
         last,
-        persistent,
+        trial,
     )?;
     let base = panels.last().context("missing continuous book")?;
     let mut extension = json!({"start_close":"2026-08-31","end_close":last});
-    for key in strategies(persistent).iter().copied().chain(["spy"]) {
+    for key in trial.strategies().into_iter().chain(["spy"]) {
         let end = extended[key]["return"]
             .as_f64()
             .context("missing extension")?;
@@ -152,19 +202,6 @@ fn experiment(root: &Path, persistent: bool) -> Result<Value> {
         "missing_issuer":absent,"panels":panels,"extension":extension}),
     )
 }
-
-const STRATEGIES: [&str; 10] = [
-    "quarterly",
-    "stress",
-    "monthly",
-    "shift_one",
-    "shift_two",
-    "filtered_price",
-    "price_only",
-    "matched_quality",
-    "growth_and_price",
-    "unrestricted_quality",
-];
 
 fn rebalance(index: usize, month: u32, first: bool) -> bool {
     first
@@ -187,7 +224,7 @@ fn exclusions(
     from: NaiveDate,
     to: NaiveDate,
     years: f64,
-    persistent: bool,
+    trial: Trial,
 ) -> Value {
     let symbols = selections
         .values()
@@ -201,7 +238,7 @@ fn exclusions(
             let orders = schedule.get(&b.day).map(|(observations, rows)| {
                 let mut reduced = rows.clone();
                 reduced.remove(*omit);
-                let order = ranks(&reduced, primary(persistent));
+                let order = ranks(&reduced, trial.primary());
                 let refs = order.iter().map(|s| (s, &observations[s])).collect();
                 trend::select(observations, refs, 12, |s| book.shares.contains_key(s))
             });
@@ -219,11 +256,11 @@ fn panel(
     name: &str,
     from: NaiveDate,
     to: NaiveDate,
-    persistent: bool,
+    trial: Trial,
 ) -> Result<Value> {
     let spy = &tape["SPY"];
     let mut index = Book::start();
-    let names_of_books = strategies(persistent);
+    let names_of_books = trial.strategies();
     let mut books: Vec<_> = names_of_books.iter().map(|_| Book::start()).collect();
     let mut histories = 0;
     let mut quarterly_comparisons = BTreeMap::new();
@@ -270,14 +307,14 @@ fn panel(
                     if let Some(v) = factors(f, o)
                         && included.insert(f.cik)
                     {
-                        if persistent {
+                        if trial == Trial::Persistence {
                             quality.insert(s.clone(), v);
-                            if let Some([sales, income, cash]) = history.growth_floor {
-                                rows.insert(s.clone(), [sales, income, cash, v[3]]);
+                        }
+                        if let Some(inputs) = trial.inputs(history, v) {
+                            rows.insert(s.clone(), inputs);
+                            if trial != Trial::Quality {
                                 matched.insert(s.clone(), v);
                             }
-                        } else {
-                            rows.insert(s.clone(), v);
                         }
                     }
                 }
@@ -287,14 +324,14 @@ fn panel(
                 "insufficient dated issuer coverage on {day}"
             );
             qualified += rows.len();
-            let ranking = ranks(&rows, primary(persistent));
+            let ranking = ranks(&rows, trial.primary());
             let prices = ranks(&rows, 3..4);
             let previous = ranks(&quality, 0..4);
             let comparable = ranks(&matched, 0..4);
-            let combined = if persistent {
-                ranks(&rows, 0..4)
-            } else {
-                vec![]
+            let comparison = match trial {
+                Trial::Persistence => ranks(&rows, 0..4),
+                Trial::Cash => ranks(&rows, 1..2),
+                Trial::Quality => vec![],
             };
             for (i, book) in books.iter().enumerate() {
                 if !rebalance(i, next.month(), days == 0) {
@@ -307,7 +344,7 @@ fn panel(
                     let order = match names_of_books[i] {
                         "filtered_price" => &prices,
                         "matched_quality" => &comparable,
-                        "growth_and_price" => &combined,
+                        "growth_and_price" | "sales_size" => &comparison,
                         "unrestricted_quality" => &previous,
                         _ => &ranking,
                     };
@@ -317,7 +354,7 @@ fn panel(
                 if i == 0 {
                     picks_log.insert(next, picks.clone());
                 }
-                if persistent && name == "continuous" && i >= 7 {
+                if name == "continuous" && i >= 7 {
                     quarterly_comparisons
                         .entry(names_of_books[i])
                         .or_insert_with(BTreeMap::new)
@@ -352,13 +389,13 @@ fn panel(
         "spy":index.stats(years),"quarterly_vs_spy":super::sensitivity(&months.into_values().collect::<Vec<_>>(),years)});
     if !schedule.is_empty() {
         result["excluding_each_stock_cagr"] =
-            exclusions(tape, &schedule, &picks_log, from, to, years, persistent);
+            exclusions(tape, &schedule, &picks_log, from, to, years, trial);
     }
-    if persistent {
+    if trial == Trial::Persistence {
         result["matched_history_months"] = json!(histories);
-        if !quarterly_comparisons.is_empty() {
-            result["comparison_entries"] = json!(quarterly_comparisons);
-        }
+    }
+    if !quarterly_comparisons.is_empty() {
+        result["comparison_entries"] = json!(quarterly_comparisons);
     }
     for (key, book) in names_of_books.iter().zip(books) {
         result[*key] = book.stats(years);
@@ -415,6 +452,42 @@ mod tests {
     }
 
     #[test]
+    fn cash_rank_ignores_price_and_limits_credit_to_the_weaker_dollar_measure() {
+        let rows = [
+            ("HIGH_PROFIT", 80., 10., 10.),
+            ("CASH", 15., 40., 15.),
+            ("BOTH", 20., 20., 20.),
+        ]
+        .into_iter()
+        .map(|(s, profit, cash, expected)| {
+            let history = History {
+                latest: Financials {
+                    cik: 1,
+                    period: "2024-12-31".parse().unwrap(),
+                    filed: "2025-02-01".parse().unwrap(),
+                    net_income_usd: profit,
+                    operating_cash_usd: cash,
+                    revenue_usd: 100. + profit,
+                    revenue_growth_pct: Some(3.),
+                    newer_quarter: None,
+                    used_tax_inclusive_revenue: false,
+                },
+                growth_floor: None,
+            };
+            let v = Trial::Cash.inputs(&history, [0., 0., 3., profit]).unwrap();
+            assert_eq!(v[0], expected);
+            assert!(Trial::Persistence.inputs(&history, v).is_none());
+            (s.to_string(), v)
+        })
+        .collect();
+        assert_eq!(
+            ranks(&rows, Trial::Cash.primary()),
+            ["BOTH", "CASH", "HIGH_PROFIT"]
+        );
+        assert_eq!(ranks(&rows, 1..2), ["HIGH_PROFIT", "BOTH", "CASH"]);
+    }
+
+    #[test]
     fn each_calendar_has_an_initial_position_and_distinct_review_dates() {
         let months = |i| {
             (1..=12)
@@ -437,6 +510,9 @@ mod tests {
         ]);
         assert_eq!(ranks(&rows, 0..4), ["CCC", "BBB", "AAA"]);
         assert_eq!(ranks(&rows, 3..4), ["BBB", "AAA", "CCC"]);
-        assert_eq!(ranks(&rows, primary(true)), ["CCC", "AAA", "BBB"]);
+        assert_eq!(
+            ranks(&rows, Trial::Persistence.primary()),
+            ["CCC", "AAA", "BBB"]
+        );
     }
 }
