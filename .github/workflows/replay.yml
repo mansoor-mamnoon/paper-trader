@@ -2,6 +2,10 @@ name: Isolated portfolio replay
 on:
   workflow_dispatch:
     inputs:
+      yields_only:
+        type: boolean
+        description: Review only pending orders with a yield discrepancy using their original data
+        default: false
       workers:
         description: Optional measured worker count
         type: string
@@ -24,6 +28,7 @@ jobs:
       - run: cargo build --release --locked
       - name: Re-evaluate the last saved session on an independent copy
         env:
+          YIELDS_ONLY: ${{ inputs.yields_only }}
           SEC_CONTACT: ${{ vars.SEC_CONTACT }}
           PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
           PAPER_TRADER_API_URL: ${{ vars.PAPER_TRADER_API_URL }}
@@ -35,6 +40,11 @@ jobs:
         run: |
           day=$(jq -er '.latest.day' snapshot/site/api/state.json)
           mkdir trial
+          if [ "$YIELDS_ONLY" = true ]; then
+            ./target/release/paper-trader recheck --day "$day" --db snapshot/account.sqlite > trial/recheck.json
+            jq -e '.independent_reviews' trial/recheck.json
+            exit 0
+          fi
           cp snapshot/account.sqlite trial/account.sqlite
           ./target/release/paper-trader redecide --day "$day" --db trial/account.sqlite --output trial/site
           ./target/release/paper-trader verify --db trial/account.sqlite --day "$day" --previous snapshot/account.sqlite > trial/verification.json

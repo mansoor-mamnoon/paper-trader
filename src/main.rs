@@ -74,6 +74,13 @@ enum Cli {
         #[arg(long, requires = "revote")]
         cash_only: bool,
     },
+    /// Independently reassess pending trades with a conflicting annual yield
+    Recheck {
+        #[arg(long)]
+        db: String,
+        #[arg(long)]
+        day: String,
+    },
     /// Audit the latest target book and optionally compare a pre-rerun database
     Verify {
         #[arg(long)]
@@ -198,6 +205,12 @@ fn main() -> Result<()> {
                 "{}",
                 json!({"account":summary,"plan":report.research.plan,"problems":report.problems})
             );
+            Ok(())
+        }
+        Cli::Recheck { db, day } => {
+            let brain = LocalBrain::from_env()?;
+            let review = paper_trader::verify::recheck(&db, &day, &brain)?;
+            println!("{}", serde_json::to_string_pretty(&review)?);
             Ok(())
         }
         Cli::Verify { db, day, previous } => {
