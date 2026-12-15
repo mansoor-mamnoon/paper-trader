@@ -13,6 +13,7 @@ pub mod cash_mergers;
 mod claims;
 pub mod committee;
 pub mod config;
+pub mod deals;
 pub mod desk;
 pub mod execution;
 pub mod filings;

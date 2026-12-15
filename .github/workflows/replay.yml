@@ -2,6 +2,10 @@ name: Isolated portfolio replay
 on:
   workflow_dispatch:
     inputs:
+      deals_only:
+        type: boolean
+        description: Check only archived issuer IDs for earlier merger and tender notices
+        default: false
       yields_only:
         type: boolean
         description: Review only pending orders with a yield discrepancy using their original data
@@ -28,6 +32,7 @@ jobs:
       - run: cargo build --release --locked
       - name: Re-evaluate the last saved session on an independent copy
         env:
+          DEALS_ONLY: ${{ inputs.deals_only }}
           YIELDS_ONLY: ${{ inputs.yields_only }}
           SEC_CONTACT: ${{ vars.SEC_CONTACT }}
           PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
@@ -40,6 +45,11 @@ jobs:
         run: |
           day=$(jq -er '.latest.day' snapshot/site/api/state.json)
           mkdir trial
+          if [ "$DEALS_ONLY" = true ]; then
+            ./target/release/paper-trader deals --state snapshot/site/api/state.json > trial/deals.json
+            jq '{cutoff, checked:(.checked | length), notices,missing}' trial/deals.json
+            exit 0
+          fi
           if [ "$YIELDS_ONLY" = true ]; then
             ./target/release/paper-trader recheck --day "$day" --db snapshot/account.sqlite > trial/recheck.json
             jq -e '.independent_reviews' trial/recheck.json

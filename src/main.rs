@@ -74,6 +74,11 @@ enum Cli {
         #[arg(long, requires = "revote")]
         cash_only: bool,
     },
+    /// Look for dated merger and tender filings for an archived company list
+    Deals {
+        #[arg(long)]
+        state: String,
+    },
     /// Independently reassess pending trades with a conflicting annual yield
     Recheck {
         #[arg(long)]
@@ -204,6 +209,13 @@ fn main() -> Result<()> {
             println!(
                 "{}",
                 json!({"account":summary,"plan":report.research.plan,"problems":report.problems})
+            );
+            Ok(())
+        }
+        Cli::Deals { state } => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&paper_trader::deals::audit(&state)?)?
             );
             Ok(())
         }
