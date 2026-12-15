@@ -24,8 +24,39 @@ static CLAIMS: LazyLock<[Regex; 2]> = LazyLock::new(|| {
     ]
 });
 
+/// Only check monetary claims tied to trading or the account. Issuer
+/// financials, quoted share prices and corporate cash flows can exceed NAV.
+fn impossible_amount(text: &str, nav: f64) -> bool {
+    static AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"(?ix)\b(?:free(?:s|ing|d)?(?:\s+up)?|deploy(?:s|ing|ed)?|allocat(?:e|es|ed|ing)|releas(?:e|es|ed|ing)|(?:portfolio|account)\s+(?:value|cash|equity)|sale\s+proceeds|slippage|trading\s+costs?)\s*(?:(?:of|is|about|around|roughly|approximately)\s*)?[:=~≈]*\s*(?:\$|USD\s*)\s*(?P<val>\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?P<scale>thousand|million|billion|trillion|mm|bn|[kmbt])?\b"
+    ).unwrap()
+    });
+    AMOUNT.captures_iter(text).any(|c| {
+        let Ok(amount) = c["val"]
+            .trim_end_matches(',')
+            .replace(',', "")
+            .parse::<f64>()
+        else {
+            return false;
+        };
+        let scale = match c
+            .name("scale")
+            .map(|s| s.as_str().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("k" | "thousand") => 1e3,
+            Some("m" | "mm" | "million") => 1e6,
+            Some("b" | "bn" | "billion") => 1e9,
+            Some("t" | "trillion") => 1e12,
+            _ => 1.,
+        };
+        amount * scale > nav.ceil()
+    })
+}
+
 #[derive(Debug, Default)]
-pub(crate) struct Yields(BTreeMap<String, Valuation>);
+pub(crate) struct Yields(BTreeMap<String, Valuation>, Option<f64>);
 impl Yields {
     pub fn new(cards: &[Card], financials: &BTreeMap<String, Financials>) -> Self {
         Self(
@@ -38,6 +69,7 @@ impl Yields {
                     ))
                 })
                 .collect(),
+            None,
         )
     }
     pub fn one(card: &Card, f: Option<&Financials>) -> Self {
@@ -46,9 +78,22 @@ impl Yields {
                 .map(|v| (card.symbol.clone(), v))
                 .into_iter()
                 .collect(),
+            None,
         )
     }
+    pub fn for_account(mut self, equity: f64) -> Self {
+        self.1 = Some(equity);
+        self
+    }
+
     fn mismatch(&self, s: &str, text: &str) -> Option<String> {
+        if let Some(nav) = self.1
+            && impossible_amount(text, nav)
+        {
+            return Some(format!(
+                "{s} cites an account amount larger than the entire USD {nav:.2} portfolio. Explain weight changes only in basis points. Never use corporate reporting units for account cash."
+            ));
+        }
         for regex in CLAIMS.iter() {
             for capture in regex.captures_iter(text) {
                 let label = capture["label"].to_ascii_lowercase();
@@ -137,6 +182,12 @@ impl Yields {
         let system = format!(
             "{system} Annual yield fields already use percentage points. Do not multiply by 100. Prefer explaining the implication without quoting a yield."
         );
+        let system = match self.1 {
+            Some(nav) => format!(
+                "{system} Total paper account equity is USD {nav:.2}. All account cash and costs are literal US dollars. Describe trades in basis points of equity. Do not quote account dollar amounts."
+            ),
+            None => system,
+        };
         let mut answer = brain.ask(role, subject, &system, user, schema)?;
         let mut issues = self.findings(role, subject, &answer, schema);
         if issues.is_empty() {
@@ -184,7 +235,7 @@ impl Yields {
                 } else {
                     answer[&s]["extra_bps"] = 0.into();
                 }
-                answer[&s]["reason"] = format!("Yield check failed. {reason}").into();
+                answer[&s]["reason"] = format!("Evidence check failed. {reason}").into();
             }
         }
         Ok(answer)
@@ -243,15 +294,56 @@ mod tests {
     use serde_json::json;
 
     fn sample() -> Yields {
-        Yields(BTreeMap::from([(
-            "TEST".into(),
-            Valuation {
-                observed_market_cap_usd: 238_428_505_133.,
-                fiscal_year_end: "2026-01-31".parse().unwrap(),
-                annual_earnings_yield_pct: -0.068_155_44,
-                annual_operating_cash_to_market_cap_pct: 0.67624,
-            },
-        )]))
+        Yields(
+            BTreeMap::from([(
+                "TEST".into(),
+                Valuation {
+                    observed_market_cap_usd: 238_428_505_133.,
+                    fiscal_year_end: "2026-01-31".parse().unwrap(),
+                    annual_earnings_yield_pct: -0.068_155_44,
+                    annual_operating_cash_to_market_cap_pct: 0.67624,
+                },
+            )]),
+            None,
+        )
+    }
+
+    #[test]
+    fn company_dollars_cannot_be_applied_to_broker_cash() {
+        let data: Value =
+            serde_json::from_str(include_str!("../docs/reduction-original-2026-12-14.json"))
+                .unwrap();
+        let text = data["independent_reviews"]["GILD"]["reason"]
+            .as_str()
+            .unwrap();
+        for bad in [
+            text,
+            "Freeing up $28.5 million",
+            "allocate USD 5,000",
+            "Portfolio cash: $1.2k",
+            "Releases ~$9M",
+        ] {
+            assert!(impossible_amount(bad, 952.49), "{bad}");
+        }
+        for valid in [
+            "frees ~$28.5 cash",
+            "$10B operating cash",
+            "Market cap $206B",
+            "Slippage $0.67",
+            "cash flow of $2M",
+            "Free cash flow $35 billion",
+        ] {
+            assert!(!impossible_amount(valid, 952.49), "{valid}");
+        }
+        let bad = Scripted::new(|_, _, _, _| {
+            Ok(json!({"GILD":{"approve":true,"reason":"frees ~$28.5M cash"}}))
+        });
+        let verdict = sample()
+            .for_account(952.49)
+            .ask(&bad, Agent::Reviewer, "reductions", "", "", &json!({}))
+            .unwrap();
+        assert_eq!(bad.count(Agent::Reviewer), 2);
+        assert_eq!(verdict["GILD"]["approve"], false);
     }
 
     #[test]

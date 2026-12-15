@@ -477,7 +477,8 @@ pub fn recheck(path: &str, day: &str, brain: &dyn crate::llm::Brain, early: bool
     } else {
         Value::Null
     };
-    let yields = crate::claims::Yields::new(&report.cards, &report.research.financials);
+    let yields = crate::claims::Yields::new(&report.cards, &report.research.financials)
+        .for_account(state.equity());
     for target in &report.research.plan.as_ref().unwrap().targets {
         let symbol = &target.choice.symbol;
         let reversal = &reversals[symbol];
@@ -524,8 +525,10 @@ pub fn recheck(path: &str, day: &str, brain: &dyn crate::llm::Brain, early: bool
                 "last_trade_date":reversal["previous"]["filled"],
                 "prior_forecast_ends":reversal["previous"]["forecast_end"],
                 "other_executable_orders_unchanged":true,
-                "if_approve_flat_prices":{"cash":baseline["cash"],"cost":baseline["cost"]},
-                "if_reject_flat_prices":{"cash":reversal["cap_only_preview"]["cash"],"cost":reversal["cap_only_preview"]["cost"]}});
+                "account_equity_usd":state.equity(),
+                "cash_difference_usd":baseline["cash"].as_f64().context("missing cash")?-reversal["cap_only_preview"]["cash"].as_f64().context("missing alternative")?,
+                "if_approve_flat_prices":{"cash_usd":baseline["cash"],"cost_usd":baseline["cost"]},
+                "if_reject_flat_prices":{"cash_usd":reversal["cap_only_preview"]["cash"],"cost_usd":reversal["cap_only_preview"]["cost"]}});
             (
                 "isolated reversal check",
                 "Approve only if the case for reducing to target_bps outweighs retaining the shares up to retained_bps and making only the required cut. The alternative leaves every other executable order unchanged. Unspent cash earns zero. Compare the stock risk and opportunity against cash through the original forecast end. State the strongest objection and what, if anything, changed. An application being accepted does not establish product approval. Costs already paid are sunk. Give at most two complete sentences under 350 characters total.",
@@ -548,7 +551,7 @@ pub fn recheck(path: &str, day: &str, brain: &dyn crate::llm::Brain, early: bool
                     .as_str()
                     .is_some_and(|s| !s.trim().is_empty()
                         && s.chars().count() < 800
-                        && !s.starts_with("Yield check failed.")),
+                        && !s.starts_with("Evidence check failed.")),
             "no reliable second opinion"
         );
         results.insert(symbol, answer[symbol].clone());
