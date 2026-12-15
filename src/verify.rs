@@ -299,7 +299,7 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
         );
     }
     Ok(
-        json!({"flat_price_preview":preview(&state,&r)?,"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
+        json!({"valuation_warnings":crate::claims::audit(&r),"flat_price_preview":preview(&state,&r)?,"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
         "forecast_count":r.research.forecasts.len(),"problems":r.problems,"plan":r.research.plan}),
     )
 }

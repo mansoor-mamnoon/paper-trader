@@ -1,0 +1,283 @@
+//! Check explicit annual yield percentages against the fiscal data supplied
+//! to this decision. This is intentionally a narrow check of named ratios.
+use crate::{
+    agents::Card,
+    desk::Report,
+    fundamentals::{Financials, Valuation},
+    llm::Brain,
+    models::Agent,
+};
+use anyhow::{Result, ensure};
+use regex::Regex;
+use serde_json::Value;
+use std::{collections::BTreeMap, sync::LazyLock};
+
+static CLAIMS: LazyLock<[Regex; 2]> = LazyLock::new(|| {
+    let label = r"(?P<label>earnings|operating cash(?: flow)?|cash(?: flow)?|ocf|dividend|free cash flow|fcf)\s+yield";
+    let pct = r"(?P<number>[+\-−]?(?:\d+(?:\.\d+)?|\.\d+))\s*(?:[%％]|percent\b)";
+    [
+        Regex::new(&format!(
+            r"(?i)\b{label}\s*(?:(?:is|of|at|only|about|was)\s+)?[:(=~≈ ]*{pct}"
+        ))
+        .unwrap(),
+        Regex::new(&format!(r"(?i){pct}\s+{label}\b")).unwrap(),
+    ]
+});
+
+#[derive(Debug, Default)]
+pub(crate) struct Yields(BTreeMap<String, Valuation>);
+impl Yields {
+    pub fn new(cards: &[Card], financials: &BTreeMap<String, Financials>) -> Self {
+        Self(
+            cards
+                .iter()
+                .filter_map(|c| {
+                    Some((
+                        c.symbol.clone(),
+                        financials.get(&c.symbol)?.valuation(c.facts.market_cap)?,
+                    ))
+                })
+                .collect(),
+        )
+    }
+    pub fn one(card: &Card, f: Option<&Financials>) -> Self {
+        Self(
+            f.and_then(|v| v.valuation(card.facts.market_cap))
+                .map(|v| (card.symbol.clone(), v))
+                .into_iter()
+                .collect(),
+        )
+    }
+    fn mismatch(&self, s: &str, text: &str) -> Option<String> {
+        for regex in CLAIMS.iter() {
+            for capture in regex.captures_iter(text) {
+                let label = capture["label"].to_ascii_lowercase();
+                let number = capture["number"].replace('−', "-");
+                let Ok(value) = number.parse::<f64>() else {
+                    continue;
+                };
+                let expected = self.0.get(s).and_then(|v| match label.as_str() {
+                    "earnings" => Some(v.annual_earnings_yield_pct),
+                    "dividend" | "free cash flow" | "fcf" => None,
+                    _ => Some(v.annual_operating_cash_to_market_cap_pct),
+                });
+                let Some(verified) = expected else {
+                    return Some(format!("{s} {label} yield is unavailable. Do not cite it."));
+                };
+                // Allow the stated precision, including trailing zeroes.
+                let places = number
+                    .split_once('.')
+                    .map_or(0, |(_, frac)| frac.len().min(10));
+                let tolerance = 0.5 / 10_f64.powi(places as i32) + 1e-9;
+                if (verified - value).abs() > tolerance || verified * value < 0. {
+                    return Some(format!(
+                        "{s} annual {label} yield is {verified:.4}%. The reported {number}% does not match."
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    fn findings(&self, role: Agent, subject: &str, response: &Value) -> BTreeMap<String, String> {
+        let mut issues = BTreeMap::new();
+        let mut inspect = |s: &str, text: &Value| {
+            if let Some(reason) = text.as_str().and_then(|t| self.mismatch(s, t)) {
+                issues.insert(s.to_owned(), reason);
+            }
+        };
+        if role == Agent::Fundamental {
+            inspect(subject, &response["thesis"]);
+        } else if role == Agent::Manager && subject == "portfolio" {
+            for row in response["choices"].as_array().into_iter().flatten() {
+                if let Some(s) = row["symbol"].as_str() {
+                    inspect(s, &row["reason"]);
+                }
+            }
+        } else if let Some(rows) = response.as_object() {
+            for (s, row) in rows {
+                inspect(s, &row["reason"]);
+            }
+        }
+        issues
+    }
+
+    /// A correction is a new judgment, never an edit to the recorded answer.
+    pub fn ask(
+        &self,
+        brain: &dyn Brain,
+        role: Agent,
+        subject: &str,
+        system: &str,
+        user: &str,
+        schema: &Value,
+    ) -> Result<Value> {
+        let system = format!(
+            "{system} Annual yield fields already use percentage points. Do not multiply by 100. Prefer explaining the implication without quoting a yield."
+        );
+        let mut answer = brain.ask(role, subject, &system, user, schema)?;
+        let mut issues = self.findings(role, subject, &answer);
+        if issues.is_empty() {
+            return Ok(answer);
+        }
+        let corrections = issues.values().cloned().collect::<Vec<_>>().join(" ");
+        let corrected = format!(
+            "{user}\nArithmetic check from the supplied fiscal data. {corrections} Reassess the decision from the original evidence. Return the entire answer again. Omit yield figures from your explanation."
+        );
+        answer = brain.ask(role, subject, &system, &corrected, schema)?;
+        ensure!(
+            crate::remote::conforms(&answer, schema),
+            "invalid corrected response"
+        );
+        issues = self.findings(role, subject, &answer);
+        if issues.is_empty() {
+            return Ok(answer);
+        }
+        ensure!(
+            role != Agent::Fundamental,
+            "Unresolved valuation error for {subject}"
+        );
+        if role == Agent::Manager && subject == "portfolio" {
+            // An omitted holding is protected by the existing reconciliation path.
+            let rows = answer["choices"].as_array_mut().unwrap();
+            for row in rows.iter() {
+                if let (Some(s), Some(old)) = (row["symbol"].as_str(), row["replaces"].as_str())
+                    && !old.is_empty()
+                    && (issues.contains_key(s) || issues.contains_key(old))
+                {
+                    issues.entry(s.into()).or_default();
+                    issues.entry(old.into()).or_default();
+                }
+            }
+            rows.retain(|row| {
+                row["symbol"]
+                    .as_str()
+                    .is_some_and(|s| !issues.contains_key(s))
+            });
+        } else {
+            for (s, reason) in issues {
+                if role == Agent::Reviewer {
+                    answer[&s]["approve"] = false.into();
+                } else {
+                    answer[&s]["extra_bps"] = 0.into();
+                }
+                answer[&s]["reason"] = format!("Yield check failed. {reason}").into();
+            }
+        }
+        Ok(answer)
+    }
+}
+
+pub(crate) fn audit(r: &Report) -> BTreeMap<String, String> {
+    let yields = Yields::new(&r.cards, &r.research.financials);
+    let mut issues = BTreeMap::new();
+    for (s, f) in &r.research.forecasts {
+        if let Some(reason) = yields.mismatch(s, &f.thesis) {
+            issues.insert(s.clone(), reason);
+        }
+    }
+    if let Some(plan) = &r.research.plan {
+        for t in &plan.targets {
+            let s = &t.choice.symbol;
+            if let Some(reason) = yields.mismatch(s, &t.choice.reason) {
+                issues.insert(s.clone(), reason);
+            }
+        }
+    }
+    issues
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::testing::Scripted;
+    use serde_json::json;
+
+    fn sample() -> Yields {
+        Yields(BTreeMap::from([(
+            "TEST".into(),
+            Valuation {
+                observed_market_cap_usd: 238_428_505_133.,
+                fiscal_year_end: "2026-01-31".parse().unwrap(),
+                annual_earnings_yield_pct: -0.068_155_44,
+                annual_operating_cash_to_market_cap_pct: 0.67624,
+            },
+        )]))
+    }
+
+    #[test]
+    fn percentages_are_already_scaled_and_rounded_at_the_quoted_precision() {
+        let y = sample();
+        for text in [
+            "negative earnings yield (-6.8%)",
+            "−6.8% earnings yield",
+            "earnings yield of 0.068%",
+            "6.76% operating cash flow yield",
+            "free cash flow yield 0.68%",
+            "3% dividend yield",
+        ] {
+            assert!(y.mismatch("TEST", text).is_some(), "{text}");
+        }
+        for text in [
+            "negative earnings yield (−0.068%)",
+            "-0.07% earnings yield",
+            "0.68% cash yield",
+            "earnings yield -0.1 percent",
+            "operating cash yield of 0.6762%",
+            "Shares fell 6.8%. Earnings yield negative.",
+        ] {
+            assert!(y.mismatch("TEST", text).is_none(), "{text}");
+        }
+        assert!(y.mismatch("MISSING", "0.68% cash yield").is_some());
+    }
+
+    #[test]
+    fn one_new_judgment_must_resolve_the_error() {
+        let brain = Scripted::new(|_, _, user, _| {
+            Ok(if user.contains("-0.0682%") {
+                json!({"thesis":"Small annual loss","excess_bps":5})
+            } else {
+                json!({"thesis":"Earnings yield -6.8%","excess_bps":-180})
+            })
+        });
+        let answer = sample()
+            .ask(
+                &brain,
+                Agent::Fundamental,
+                "TEST",
+                "system",
+                "evidence",
+                &json!({}),
+            )
+            .unwrap();
+        assert_eq!(answer["excess_bps"], 5);
+        assert_eq!(brain.count(Agent::Fundamental), 2);
+        let wrong = Scripted::new(|_, _, _, _| Ok(json!({"thesis":"earnings yield -6.8%"})));
+        assert!(
+            sample()
+                .ask(&wrong, Agent::Fundamental, "TEST", "", "", &json!({}))
+                .is_err()
+        );
+        assert_eq!(wrong.count(Agent::Fundamental), 2);
+    }
+
+    #[test]
+    fn repeated_false_claim_cannot_approve_a_sale_or_cash_increase() {
+        let bad = Scripted::new(|_, _, _, _| {
+            Ok(
+                json!({"TEST":{"approve":true,"extra_bps":700,"reason":"-6.8% earnings yield"},"GOOD":{"approve":true,"reason":"Recurring sales"}}),
+            )
+        });
+        for subject in ["reductions", "purchases", "cash"] {
+            let result = sample()
+                .ask(&bad, Agent::Reviewer, subject, "", "", &json!({}))
+                .unwrap();
+            assert_eq!(result["TEST"]["approve"], false);
+            assert_eq!(result["GOOD"]["approve"], true);
+        }
+        let result = sample()
+            .ask(&bad, Agent::Manager, "cash", "", "", &json!({}))
+            .unwrap();
+        assert_eq!(result["TEST"]["extra_bps"], 0);
+    }
+}

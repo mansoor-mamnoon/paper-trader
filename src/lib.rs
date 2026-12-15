@@ -10,6 +10,7 @@ pub mod broker;
 pub mod buzz;
 pub mod calendar;
 pub mod cash_mergers;
+mod claims;
 pub mod committee;
 pub mod config;
 pub mod desk;
