@@ -24,7 +24,7 @@ The conflicting opinions do not establish what caused the change. The second que
 
 ### What would keeping it cost?
 
-The `hold_scenarios` field in `verify` keeps one flagged holding at its original weight, preserves all other sales, and scales the authorized increases down to available capital. It refuses a case requiring another sale, breaking a named replacement or violating the caps. All figures below assume unchanged prices for December 15.
+The `hold_scenarios` field in `verify` keeps one flagged holding at its original weight, preserves all other sales, and scales the authorized increases down to available capital. It refuses a case requiring another sale, breaking a named replacement or violating the caps. The first rehearsal assumed unchanged prices for December 15 and preceded the [LNTH restriction](TRANSACTIONS.md). The figures below preserve that earlier calculation.
 
 | Paper scenario | Stocks | Orders | Traded | Slippage | Ending cash |
 |---|---:|---:|---:|---:|---:|
@@ -32,3 +32,7 @@ The `hold_scenarios` field in `verify` keeps one flagged holding at its original
 | Keep CRWD at 8.62% | 12 | 10 | $259.00 | $0.52 | $0.01 |
 
 Keeping the stock uses the unallocated 4.10% and reduces planned purchases by another 4.52% of equity. The scenario preserves all six intended increases at smaller sizes. It changes exposure to CRWD as well as the purchase amounts, so the $0.25 cost saving cannot establish which portfolio will perform better.
+
+### After the LNTH restriction
+
+At the same prices, the original plan now fills 10 of 11 orders, trades $361.42 and leaves $61.59 after $0.72 of costs. Keeping CRWD instead would fill 9 of 10 orders, trade $241.16 and leave $17.88 after $0.48 of costs. The simulator expires LNTH in each case and leaves the unused amount in cash. Neither scenario is an execution record.
