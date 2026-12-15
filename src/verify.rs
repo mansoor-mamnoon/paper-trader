@@ -195,6 +195,69 @@ pub fn preview(state: &State, report: &Report) -> Result<Value> {
     )
 }
 
+/// Read-only cost of keeping one flagged holding. Preserve every other sale,
+/// shrink existing buy authorizations to fit and never open an unvoted name.
+fn hold_case(state: &State, report: &Report, keep: &str) -> Result<Value> {
+    let plan = report.research.plan.as_ref().context("missing ballot")?;
+    ensure!(
+        state.pending.get(keep).is_some_and(|o| o.side == "SELL"),
+        "no pending reduction"
+    );
+    ensure!(
+        plan.targets.iter().all(|t| t.choice.replaces != keep),
+        "paired replacement needs a new ballot"
+    );
+    let mut choices = vec![];
+    let mut sectors = BTreeMap::new();
+    let mut increases = BTreeSet::new();
+    for t in &plan.targets {
+        let mut c = t.choice.clone();
+        sectors.insert(c.symbol.clone(), t.sector.clone());
+        c.desired_bps = t.target_bps;
+        if c.symbol == keep {
+            c.desired_bps = t.current_bps.max(1);
+            c.sleeve = "retained".into();
+        } else if t.target_bps > t.current_bps {
+            increases.insert(c.symbol.clone());
+        }
+        choices.push(c);
+    }
+    let reduced = crate::portfolio::allocate(state, choices, &sectors, &increases);
+    let mut account = state.clone();
+    let mut alternative = report.clone();
+    let updated = alternative.research.plan.as_mut().unwrap();
+    updated.cash_bps = reduced.cash_bps;
+    let mut weights = BTreeMap::new();
+    for (t, new) in updated.targets.iter_mut().zip(reduced.targets) {
+        let s = &t.choice.symbol;
+        let target = new.target_bps;
+        ensure!(
+            if s == keep {
+                target == t.current_bps
+            } else if increases.contains(s) {
+                target >= t.current_bps && target <= t.target_bps
+            } else {
+                target == t.target_bps
+            },
+            "holding would require a different sale or mandatory reduction"
+        );
+        weights.insert(s.clone(), target);
+        if t.target_bps != target {
+            if target == t.current_bps {
+                account.pending.remove(s);
+            } else {
+                let order = account.pending.get_mut(s).context("unapproved purchase")?;
+                order.target_bps = Some(target);
+                order.weight = f64::from(target);
+            }
+            *t = new;
+        }
+    }
+    check_targets(&account, &alternative)?;
+    let rehearsal = preview(&account, &alternative)?;
+    Ok(json!({"targets_bps":weights,"flat_price_preview":rehearsal}))
+}
+
 pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> Result<Value> {
     let db = read(path)?;
     let state = db.load()?;
@@ -298,8 +361,18 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
             "history changed in redecision"
         );
     }
+    let warnings = crate::claims::audit(&r);
+    let holds = warnings
+        .keys()
+        .filter(|s| state.pending.get(*s).is_some_and(|o| o.side == "SELL"))
+        .map(|s| {
+            let result =
+                hold_case(&state, &r, s).unwrap_or_else(|e| json!({"unavailable":e.to_string()}));
+            (s, result)
+        })
+        .collect::<BTreeMap<_, _>>();
     Ok(
-        json!({"valuation_warnings":crate::claims::audit(&r),"flat_price_preview":preview(&state,&r)?,"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
+        json!({"valuation_warnings":warnings,"hold_scenarios":holds,"flat_price_preview":preview(&state,&r)?,"day":day,"account":state.equity(),"pending":state.pending.len(),"calls":calls.len(),"providers":providers,
         "forecast_count":r.research.forecasts.len(),"problems":r.problems,"plan":r.research.plan}),
     )
 }
