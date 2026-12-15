@@ -94,6 +94,9 @@ enum Cli {
     },
     /// Independently reassess pending trades with a conflicting annual yield
     Recheck {
+        /// Instead review early reductions with a feasible cap-only alternative
+        #[arg(long)]
+        early_reductions: bool,
         #[arg(long)]
         db: String,
         #[arg(long)]
@@ -248,9 +251,13 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
-        Cli::Recheck { db, day } => {
+        Cli::Recheck {
+            db,
+            day,
+            early_reductions,
+        } => {
             let brain = LocalBrain::from_env()?;
-            let review = paper_trader::verify::recheck(&db, &day, &brain)?;
+            let review = paper_trader::verify::recheck(&db, &day, &brain, early_reductions)?;
             println!("{}", serde_json::to_string_pretty(&review)?);
             Ok(())
         }

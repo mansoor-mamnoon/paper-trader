@@ -6,6 +6,10 @@ on:
         type: boolean
         description: Check only archived issuer IDs for earlier merger and tender notices
         default: false
+      reductions_only:
+        type: boolean
+        description: Recheck early sales where keeping more stock requires no other change
+        default: false
       yields_only:
         type: boolean
         description: Review only pending orders with a yield discrepancy using their original data
@@ -33,6 +37,7 @@ jobs:
       - name: Re-evaluate the last saved session on an independent copy
         env:
           DEALS_ONLY: ${{ inputs.deals_only }}
+          REDUCTIONS_ONLY: ${{ inputs.reductions_only }}
           YIELDS_ONLY: ${{ inputs.yields_only }}
           SEC_CONTACT: ${{ vars.SEC_CONTACT }}
           PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
@@ -48,6 +53,11 @@ jobs:
           if [ "$DEALS_ONLY" = true ]; then
             ./target/release/paper-trader deals --state snapshot/site/api/state.json > trial/deals.json
             jq '{cutoff, checked:(.checked | length), notices,missing}' trial/deals.json
+            exit 0
+          fi
+          if [ "$REDUCTIONS_ONLY" = true ]; then
+            ./target/release/paper-trader recheck --early-reductions --day "$day" --db snapshot/account.sqlite > trial/reductions.json
+            jq -e '.independent_reviews' trial/reductions.json
             exit 0
           fi
           if [ "$YIELDS_ONLY" = true ]; then
