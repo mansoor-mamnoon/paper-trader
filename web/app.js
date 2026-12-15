@@ -178,6 +178,7 @@ function desk(d) {
     const verdict = decided[c.symbol];
     const forecast = r.research?.forecasts?.[c.symbol];
     const annual = r.research?.financials?.[c.symbol];
+    const warning = d.valuation_warnings?.[c.symbol];
     const signal = screen?.signals?.[c.symbol], quarter = annual?.newer_quarter;
     const peers = screen?.correlated?.[c.symbol] || [];
     return `<div class="card" style="margin-top:18px">
@@ -186,6 +187,7 @@ function desk(d) {
       ${signal ? `<p class="small">Lagged excess over SPY · 12 months ${pct(100*signal.excess_12_1)} · 6 months ${pct(100*signal.excess_6_1)} · Annualized volatility ${(100*signal.volatility).toFixed(1)}% · vs 200-day average ${pct(100*signal.above_200)}${peers.length ? " · Correlation above 0.75 with " + esc(peers.join(", ")) : ""}</p>` : ""}
       <p class="small muted">${annual ? `<a href="https://www.sec.gov/edgar/browse/?CIK=${encodeURIComponent(annual.cik)}" rel="noopener">SEC financials</a> · Year ended ${esc(annual.period)} · Filed ${esc(annual.filed)} · Sales${annual.used_tax_inclusive_revenue ? " including assessed tax" : ""} ${usd(annual.revenue_usd)} · Net income ${usd(annual.net_income_usd)} · Operating cash ${usd(annual.operating_cash_usd)}` : esc(r.research?.unavailable?.[c.symbol] || "No qualifying annual statement available.")}</p>
       ${quarter ? `<p class="small">Quarter ended ${esc(quarter.period)} · Filed ${esc(quarter.filed)} · Sales${quarter.used_tax_inclusive_revenue ? " including assessed tax" : ""} ${usd(quarter.revenue_usd)} · Year-over-year change ${pct(quarter.revenue_growth_yoy_pct)} · Net income ${usd(quarter.net_income_usd)}</p>` : ""}
+      ${warning ? `<p class="small"><span class="badge hot">Yield discrepancy</span> ${esc(warning)} Original forecast preserved below.</p>` : ""}
       ${forecast ? `<div class="forecast"><span class="label">Five sessions · uncalibrated estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)} <i>Invalidated by ${esc(forecast.invalidation)}</i></p></div>` : ""}
       ${c.sector_tape || r.tapes?.[c.sector] ? `<details><summary>Recorded sector sample</summary><p class="small muted">${esc(c.sector_tape || r.tapes[c.sector])}</p></details>` : ""}
       ${heads ? `<ul class="heads">${heads}</ul>` : '<p class="small muted">No headlines found.</p>'}
@@ -369,6 +371,9 @@ function portfolio(d) {
     const mix = {quality:0, momentum:0, event:0, cash:p.cash_bps};
     for (const t of p.targets) if (t.target_bps) mix[t.choice.sleeve] = (mix[t.choice.sleeve] || 0) + t.target_bps;
     $("mix").innerHTML = Object.entries(mix).map(([k,v]) => `<span>${esc(k)} <b>${(v/100).toFixed(2)}%</b></span>`).join("");
+    const warnings = Object.entries(d.valuation_warnings || {}).filter(([s]) => d.pending?.[s]).map(([,message]) => message);
+    $("valuation-warnings").hidden = !warnings.length;
+    $("valuation-warnings").textContent = "Pending order evidence · " + warnings.join(" ") + " The original rationale is preserved in the decision record.";
     const sim = d.flat_price_preview;
     $("preview").hidden = !sim;
     if (sim) $("preview").textContent = `If prices stay flat on ${sim.day}, the simulator fills ${sim.fills} of ${sim.orders} orders, trades ${usd(sim.traded)}, charges ${usd(sim.cost)} in slippage and leaves ${usd(sim.cash)} cash. Actual prices and availability can change.`;

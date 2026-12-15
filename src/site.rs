@@ -32,6 +32,11 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
     let day = latest["day"].as_str().unwrap_or("").to_string();
     let since = days_before(if day.is_empty() { "2026-01-01" } else { &day }, 30);
     // Never simulate an earlier ballot against a later settlement checkpoint.
+    let warnings = if latest["research"]["plan"].is_object() {
+        crate::claims::audit(&serde_json::from_str(&reports[0].1)?)
+    } else {
+        std::collections::BTreeMap::new()
+    };
     let preview = if state.decided_session == day
         && !state.pending.is_empty()
         && latest["research"]["screen"]["day"] == day
@@ -79,6 +84,7 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         },
         "positions": state.positions.values().collect::<Vec<_>>(),
         "funding":{"settled":state.funding.settled(state.cash),"proceeds":state.funding.proceeds,"locked":state.funding.locked},
+        "valuation_warnings":warnings,
         "flat_price_preview":preview,
         "forward":crate::forward::summary(store)?,
         "outcomes":crate::outcomes::summary(store)?,
