@@ -118,7 +118,35 @@ fn sales(data: &Value, day: NaiveDate, quarterly: bool) -> (Periods, bool) {
     }
 }
 
-fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
+#[derive(Debug)]
+pub(crate) struct History {
+    pub latest: Financials,
+    /// Minimum of the last two annual growth rates for sales, income and
+    /// operating cash respectively. Research only. Never impute missing years.
+    pub growth_floor: Option<[f64; 3]>,
+}
+
+fn growth_floor(sales: &Periods, earnings: &Periods, cash: &Periods) -> Option<[f64; 3]> {
+    let mut years = sales.iter().rev();
+    let mut annual = [[0.; 3]; 3];
+    let mut newer: Option<NaiveDate> = None;
+    for row in &mut annual {
+        let (&date, &(_, revenue)) = years.next()?;
+        if newer.is_some_and(|end| !(350..=380).contains(&(end - date).num_days())) {
+            return None;
+        }
+        *row = [revenue, earnings.get(&date)?.1, cash.get(&date)?.1];
+        if row[1] > revenue || row.iter().any(|v| !v.is_finite() || *v <= 0.) {
+            return None;
+        }
+        newer = Some(date);
+    }
+    let [recent, middle, oldest] = annual;
+    let changes = std::array::from_fn(|i| (recent[i] / middle[i]).min(middle[i] / oldest[i]) - 1.);
+    changes.iter().all(|v| v.is_finite()).then_some(changes)
+}
+
+fn extract_history(data: &Value, cik: u64, day: NaiveDate) -> Option<History> {
     if data["cik"].as_u64() != Some(cik) {
         return None;
     }
@@ -177,31 +205,43 @@ fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
                     .and_then(|(old, _)| quarterly_income.get(old).map(|(_, v)| *v)),
             })
         });
-    Some(Financials {
-        used_tax_inclusive_revenue,
-        newer_quarter,
-        cik,
-        period,
-        filed: filed.max(ef).max(cf),
-        revenue_usd,
-        net_income_usd,
-        operating_cash_usd,
-        revenue_growth_pct,
+    Some(History {
+        growth_floor: growth_floor(&annual_sales, &earnings, &cash),
+        latest: Financials {
+            used_tax_inclusive_revenue,
+            newer_quarter,
+            cik,
+            period,
+            filed: filed.max(ef).max(cf),
+            revenue_usd,
+            net_income_usd,
+            operating_cash_usd,
+            revenue_growth_pct,
+        },
     })
 }
 
 /// A contract-revenue disclosure may be only a fraction of company income.
 /// Withhold suspect ratios even when a gain could legitimately explain them.
 pub(crate) fn checked(data: &Value, cik: u64, day: NaiveDate) -> Result<Financials, &'static str> {
-    let f = extract(data, cik, day).ok_or(
+    checked_history(data, cik, day).map(|h| h.latest)
+}
+
+pub(crate) fn checked_history(
+    data: &Value,
+    cik: u64,
+    day: NaiveDate,
+) -> Result<History, &'static str> {
+    let history = extract_history(data, cik, day).ok_or(
         "No matching recent annual sales, earnings and operating cash flow before the cutoff",
     )?;
+    let f = &history.latest;
     if f.revenue_usd <= 0. || f.net_income_usd > f.revenue_usd {
         return Err(
             "Annual sales are nonpositive or below net income. Revenue scope needs review.",
         );
     }
-    Ok(f)
+    Ok(history)
 }
 
 #[derive(Debug, Default)]
@@ -266,6 +306,55 @@ pub fn research(symbols: &[String], cutoff: NaiveDate) -> CompanyFiles {
 mod tests {
     use super::*;
     use serde_json::json;
+    fn extract(data: &Value, cik: u64, day: NaiveDate) -> Option<Financials> {
+        extract_history(data, cik, day).map(|h| h.latest)
+    }
+
+    #[test]
+    fn weaker_growth_year_uses_only_reported_data_and_matching_periods() {
+        let annual = |values: [i32; 3]| {
+            let rows: Vec<_> = values
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    let y = 2023 + i;
+                    json!({"start":format!("{y}-01-01"),"end":format!("{y}-12-31"),
+                    "filed":format!("{}-02-01",y+1),"val":v,"form":"10-K"})
+                })
+                .collect();
+            json!({"units":{"USD":rows}})
+        };
+        let mut data = json!({"cik":8,"facts":{"us-gaap":{
+            "Revenues":annual([100,120,180]),"NetIncomeLoss":annual([4,12,9]),
+            "NetCashProvidedByUsedInOperatingActivities":annual([10,15,30])}}});
+        let day: NaiveDate = "2026-03-01".parse().unwrap();
+        let floor = |data: &Value, date| checked_history(data, 8, date).unwrap().growth_floor;
+        let v = floor(&data, day).unwrap();
+        assert!((v[0] - 0.20).abs() < 1e-9);
+        assert_eq!([v[1], v[2]], [-0.25, 0.5]);
+        let income = &mut data["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"];
+        income
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"form":"10-K/A","filed":"2026-03-01",
+            "start":"2023-01-01","end":"2023-12-31","val":-1}));
+        assert_eq!(floor(&data, day).unwrap(), v);
+        assert!(floor(&data, day.succ_opt().unwrap()).is_none());
+        data["facts"]["us-gaap"]["Revenues"]["units"]["USD"][0]["val"] = 3.into();
+        assert!(floor(&data, day).is_none());
+        data["facts"]["us-gaap"]["Revenues"] = annual([100, 120, 180]);
+        data["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"][0]["end"] = "2023-12-30".into();
+        assert!(floor(&data, day).is_none());
+        for v in data["facts"]["us-gaap"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+        {
+            v["units"]["USD"][0]["start"] = "2022-01-01".into();
+            v["units"]["USD"][0]["end"] = "2022-12-31".into();
+        }
+        assert!(floor(&data, day).is_none());
+    }
     #[test]
     fn shared_issuer_preserves_identity_even_if_statement_is_missing() {
         let ids = BTreeMap::from([("X-A".into(), 1), ("X-B".into(), 1)]);
