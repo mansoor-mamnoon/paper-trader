@@ -156,4 +156,19 @@ main.wrap { padding-top:24px; padding-bottom:50px; }
   #paired th, #paired td { padding: 7px 3px; }
   #paired th { letter-spacing: 0; font-size: 10px; }
 }
-#valuation-warnings { border-left: 4px solid var(--ink); padding: 8px 12px; background: var(--yellow); color: var(--ink); }
+#deal-restrictions, #valuation-warnings { border-left: 4px solid var(--ink); padding: 8px 12px; background: var(--yellow); color: var(--ink); }
+
+#fundamental-comparison details p { margin-top: 8px; }
+#fundamental-comparison { scroll-margin-top: 145px; }
+@media (max-width: 690px) {
+  #fundamental-comparison thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #fundamental-comparison :is(table, tbody) { display: block; min-width: 0; }
+  #fundamental-comparison tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; border-bottom: 1px solid var(--grid); padding: 10px 0; }
+  #fundamental-comparison td { padding: 0; border: 0; text-align: left; }
+  #fundamental-comparison td:first-child { grid-column: 1 / -1; font-weight: 800; }
+  #fundamental-comparison .num::before { display: block; font: 600 11px var(--mono); color: var(--soft); white-space: normal; }
+  #fundamental-comparison td:nth-child(2)::before { content: "2018–22"; }
+  #fundamental-comparison td:nth-child(3)::before { content: "Jan 2023–Aug 2026"; }
+  #fundamental-comparison td:nth-child(4)::before { content: "Continuous"; }
+  #fundamental-comparison td:nth-child(5)::before { content: "Worst drawdown"; }
+}

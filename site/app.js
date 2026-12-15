@@ -79,8 +79,9 @@ function pending(d) {
   $("pending").innerHTML = '<ul class="list">' + orders
     .sort((a, b) => a[1].side.localeCompare(b[1].side) * -1)
     .map(([s, o]) => {
+      const blocked = d.flat_price_preview?.execution_restrictions?.[s];
       const share = o.target_bps != null ? ` · target ${(o.target_bps/100).toFixed(2)}%` : o.side === "BUY" && total ? ` · ${Math.round(((o.weight || 1) / total) * 100)}% of the cash` : "";
-      return `<li><div class="line"><span class="badge ${o.side.toLowerCase()}">${o.side}</span><b>${esc(s)}</b><span class="small muted">${esc(sectorOf(s, o.sector))}${share}${o.target_bps != null ? " · portfolio review" : o.side === "SELL" && o.exit_checked ? " · fact-checked" : ""}</span></div><div class="small">${esc(o.reason)}</div></li>`;
+      return `<li><div class="line"><span class="badge ${o.side.toLowerCase()}">${o.side}</span><b>${esc(s)}</b>${blocked ? '<span class="badge hot">Will expire</span>' : ""}<span class="small muted">${esc(sectorOf(s, o.sector))}${share}${o.target_bps != null ? " · portfolio review" : o.side === "SELL" && o.exit_checked ? " · fact-checked" : ""}</span></div><div class="small">${esc(o.reason)}</div></li>`;
     }).join("") + '</ul><p class="small muted" style="margin-top:8px">Target orders use 6:35 a.m. Pacific sale prices and 6:45 a.m. Pacific purchase prices. The simulator records fills after the close. Missing data can prevent a fill.</p>';
 }
 
@@ -158,10 +159,26 @@ async function overnightResearch() {
   } catch { /* The morning snapshot is optional. */ }
 }
 
+function dealNote(d, symbol) {
+  const scan = d.latest?.research?.deals;
+  const notice = scan?.notices?.[symbol];
+  const blocked = d.flat_price_preview?.execution_restrictions?.[symbol];
+  const review = blocked || notice?.review;
+  const evidence = review?.source || notice?.url;
+  const link = evidence?.startsWith("https://www.sec.gov/Archives/") ? ` <a href="${esc(evidence)}" rel="noopener">SEC filing</a>` : "";
+  if (review) return esc(review.description) + link;
+  if (notice) return `${esc(notice.form)} filed ${esc(notice.filed)}. Purchases paused pending review.${link}`;
+  return scan && !scan.checked?.[symbol] ? "No transaction check available. Purchases paused." : "";
+}
+
 function desk(d) {
   const r = d.latest;
   const screen = r?.research?.screen;
   const cards = r?.cards || [];
+  const scan = r?.research?.deals;
+  const clipped = new Set(Object.entries(r?.research?.forecasts || {})
+    .filter(([,f]) => !scan && [...(f.thesis || "")].length === 220 && !/[.!?]$/.test(f.thesis.trim()))
+    .map(([s]) => s));
   const gaps = cards.filter(c => !r?.research?.financials?.[c.symbol]).map(c => c.symbol);
   $("screen").hidden = !screen?.day;
   if (screen?.day) {
@@ -169,7 +186,9 @@ function desk(d) {
     $("screen").innerHTML = `<div class="head"><h2>Lagged strength</h2><span class="label">${screen.evaluated} aligned histories</span></div>
       <p class="mono small">${esc(screen.leaders.join(" · ") || "No qualifying stocks")}</p>
       <p class="small muted">Research shortlist only. Returns compare each stock with SPY and exclude the most recent 21 sessions. ${esc(note?.detail)}</p>
-      <p class="small">Annual SEC statements matched for ${cards.length-gaps.length} of ${cards.length} stocks at decision time.${gaps.length ? " Missing for " + esc(gaps.join(", ")) + "." : ""}</p>`;
+      <p class="small">Annual SEC statements matched for ${cards.length-gaps.length} of ${cards.length} stocks at decision time.${gaps.length ? " Missing for " + esc(gaps.join(", ")) + "." : ""}</p>
+      ${clipped.size ? `<p class="small"><b>${clipped.size} forecast explanations may be cut off.</b> They reach the old 220-character limit without ending punctuation. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/VALUATION.md#incomplete-forecast-text">How new forecasts are checked</a></p>` : ""}
+      ${scan ? `<p class="small">SEC transaction checks completed for ${cards.filter(c => scan.checked[c.symbol]).length} of ${cards.length} stocks. Notices found for ${esc(Object.keys(scan.notices).join(", ") || "no issuers")}.</p>` : ""}`;
   }
   const decided = {};
   for (const e of r?.decisions || []) decided[e.symbol] = e.kind;
@@ -179,6 +198,7 @@ function desk(d) {
     const forecast = r.research?.forecasts?.[c.symbol];
     const annual = r.research?.financials?.[c.symbol];
     const warning = d.valuation_warnings?.[c.symbol];
+    const transaction = dealNote(d, c.symbol);
     const signal = screen?.signals?.[c.symbol], quarter = annual?.newer_quarter;
     const peers = screen?.correlated?.[c.symbol] || [];
     return `<div class="card" style="margin-top:18px">
@@ -187,8 +207,9 @@ function desk(d) {
       ${signal ? `<p class="small">Lagged excess over SPY · 12 months ${pct(100*signal.excess_12_1)} · 6 months ${pct(100*signal.excess_6_1)} · Annualized volatility ${(100*signal.volatility).toFixed(1)}% · vs 200-day average ${pct(100*signal.above_200)}${peers.length ? " · Correlation above 0.75 with " + esc(peers.join(", ")) : ""}</p>` : ""}
       <p class="small muted">${annual ? `<a href="https://www.sec.gov/edgar/browse/?CIK=${encodeURIComponent(annual.cik)}" rel="noopener">SEC financials</a> · Year ended ${esc(annual.period)} · Filed ${esc(annual.filed)} · Sales${annual.used_tax_inclusive_revenue ? " including assessed tax" : ""} ${usd(annual.revenue_usd)} · Net income ${usd(annual.net_income_usd)} · Operating cash ${usd(annual.operating_cash_usd)}` : esc(r.research?.unavailable?.[c.symbol] || "No qualifying annual statement available.")}</p>
       ${quarter ? `<p class="small">Quarter ended ${esc(quarter.period)} · Filed ${esc(quarter.filed)} · Sales${quarter.used_tax_inclusive_revenue ? " including assessed tax" : ""} ${usd(quarter.revenue_usd)} · Year-over-year change ${pct(quarter.revenue_growth_yoy_pct)} · Net income ${usd(quarter.net_income_usd)}</p>` : ""}
+      ${transaction ? `<p class="small"><b>Transaction review</b> · ${transaction}</p>` : ""}
       ${warning ? `<p class="small"><span class="badge hot">Yield discrepancy</span> ${esc(warning)} Original forecast preserved below.</p>` : ""}
-      ${forecast ? `<div class="forecast"><span class="label">Five sessions · uncalibrated estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)} <i>Invalidated by ${esc(forecast.invalidation)}</i></p></div>` : ""}
+      ${forecast ? `<div class="forecast"><span class="label">Five sessions · uncalibrated estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)}${clipped.has(c.symbol) ? ' <span class="badge hot">Possibly cut off</span>' : ""}</p><p><i>Invalidated by ${esc(forecast.invalidation)}</i></p></div>` : ""}
       ${c.sector_tape || r.tapes?.[c.sector] ? `<details><summary>Recorded sector sample</summary><p class="small muted">${esc(c.sector_tape || r.tapes[c.sector])}</p></details>` : ""}
       ${heads ? `<ul class="heads">${heads}</ul>` : '<p class="small muted">No headlines found.</p>'}
       ${c.holding?.entry_evidence ? `<p class="small"><b>Entry evidence (historical context):</b> ${esc(c.holding.entry_evidence.title)}</p>` : ""}
@@ -381,8 +402,20 @@ function portfolio(d) {
       $("valuation-warnings").append(" ", method);
     }
     const sim = d.flat_price_preview;
+    const restricted = Object.keys(sim?.execution_restrictions || {});
+    $("deal-restrictions").hidden = !restricted.length;
+    $("deal-restrictions").innerHTML = restricted.map(s => `<p><b>${esc(s)} · Purchase will expire</b> · The chart includes the approved ${(d.pending[s].target_bps/100).toFixed(2)}% target. ${dealNote(d, s)}</p>`).join("") +
+      '<a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/TRANSACTIONS.md">How merger terms affect both paper portfolios</a>';
+    const rotation = sim?.rotation;
+    $("rotation").hidden = !rotation;
+    if (rotation) {
+      const flags = Object.entries(rotation.net_advantage_bps).filter(([,v]) => v <= 0);
+      $("rotation").hidden = !flags.length;
+      $("rotation").innerHTML = flags.map(([s,v]) => `<b>${esc(s)} · ${v.toFixed(1)} bp after costs</b> · The five-session forecast for the planned mix of purchases falls short of covering the ${rotation.round_trip_bps} bp cost of switching from ${esc(s)}. A risk reduction can still justify a sale. `).join(" ") +
+        '<a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/PORTFOLIO.md#does-a-switch-cover-costs">Check the assumptions</a>';
+    }
     $("preview").hidden = !sim;
-    if (sim) $("preview").textContent = `If prices stay flat on ${sim.day}, the simulator fills ${sim.fills} of ${sim.orders} orders, trades ${usd(sim.traded)}, charges ${usd(sim.cost)} in slippage and leaves ${usd(sim.cash)} cash. Actual prices and availability can change.`;
+    if (sim) $("preview").textContent = `If prices stay flat on ${sim.day}, the simulator fills ${sim.fills} of ${sim.orders} orders, trades ${usd(sim.traded)}, charges ${usd(sim.cost)} in slippage and leaves ${usd(sim.cash)} cash (${(100*sim.invested).toFixed(2)}% invested). Actual prices and availability can change.`;
     if (sim?.target_turnover) {
       const t = sim.target_turnover;
       $("preview").textContent += ` The caps require selling at least ${(t.minimum_sales_for_caps_bps/100).toFixed(2)}% of equity. Additional proposed sales total ${(t.additional_sales_bps/100).toFixed(2)}%.`;
