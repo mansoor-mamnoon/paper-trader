@@ -168,6 +168,27 @@ impl Yields {
     }
 }
 
+// Only the published, per-symbol verdicts count. Rejected drafts in the raw
+// transcript remain available for review without being treated as approvals.
+fn review_notes(text: &str) -> Vec<(&str, &str)> {
+    static HEADER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?:^|\s)([A-Z][A-Z.\-]{0,11})(?: \+\d+ bp)? · ").unwrap());
+    let headings = HEADER.captures_iter(text).collect::<Vec<_>>();
+    headings
+        .iter()
+        .enumerate()
+        .map(|(i, h)| {
+            let end = headings
+                .get(i + 1)
+                .map_or(text.len(), |v| v.get(0).unwrap().start());
+            (
+                h.get(1).unwrap().as_str(),
+                &text[h.get(0).unwrap().end()..end],
+            )
+        })
+        .collect()
+}
+
 pub(crate) fn audit(r: &Report) -> BTreeMap<String, String> {
     let yields = Yields::new(&r.cards, &r.research.financials);
     let mut issues = BTreeMap::new();
@@ -177,6 +198,11 @@ pub(crate) fn audit(r: &Report) -> BTreeMap<String, String> {
         }
     }
     if let Some(plan) = &r.research.plan {
+        for (s, note) in review_notes(&plan.review) {
+            if let Some(reason) = yields.mismatch(s, note) {
+                issues.insert(s.to_owned(), reason);
+            }
+        }
         for t in &plan.targets {
             let s = &t.choice.symbol;
             if let Some(reason) = yields.mismatch(s, &t.choice.reason) {
@@ -229,6 +255,17 @@ mod tests {
             assert!(y.mismatch("TEST", text).is_none(), "{text}");
         }
         assert!(y.mismatch("MISSING", "0.68% cash yield").is_some());
+    }
+
+    #[test]
+    fn archived_review_yields_are_assigned_to_the_correct_company() {
+        let notes = review_notes(
+            "ONE · Weak volume. TEST · Negative earnings yield (-6.8%). NEXT +25 bp · No cash yield cited.",
+        );
+        assert_eq!(notes.len(), 3);
+        assert_eq!(notes[1], ("TEST", "Negative earnings yield (-6.8%)."));
+        assert_eq!(notes[2].0, "NEXT");
+        assert!(sample().mismatch(notes[1].0, notes[1].1).is_some());
     }
 
     #[test]
