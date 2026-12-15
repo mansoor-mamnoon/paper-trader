@@ -1,0 +1,120 @@
+{
+  "account_revision": "e973d81cc9020af498f233a9675ad93fbead3eaa",
+  "run": 49483552070,
+  "day": "2026-12-14",
+  "warning": "CRWD annual earnings yield is -0.0682%. The reported -6.8% does not match.",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "recheck": {
+    "approve": false,
+    "reason": "The stock has declined 7.4% over five sessions with volume at only 0.6x average, indicating weak conviction selling rather than panic. While the latest quarter shows 28% revenue growth and a swing to profitability, the annual earnings yield remains negative (-0.07%) and operating cash flow yield is just 0.68% against a $238B valuation. The stock trades 18% below its 3-month high, but the screen score of 11.66 suggests momentum and valuation are不再"
+  },
+  "review_ends_mid_sentence": true,
+  "original": {
+    "day": "2026-12-15",
+    "price_control": {
+      "signal": "2026-12-14",
+      "targets_bps": {
+        "ABBV": 667,
+        "BDX": 1000,
+        "CRWD": 0,
+        "GILD": 667,
+        "KO": 1000,
+        "LNTH": 666,
+        "MANH": 1000,
+        "MPC": 1000,
+        "MRNA": 500,
+        "PANW": 0,
+        "RNG": 1000,
+        "TGT": 1000,
+        "TXG": 500,
+        "VCTR": 1000
+      },
+      "cash": 0.010632865836839756,
+      "orders": 14,
+      "fills": 14,
+      "traded": 1014.6625288339047,
+      "turnover": 1.0652698068358533,
+      "cost": 2.0293250576678097
+    },
+    "target_turnover": {
+      "purchases_bps": 2143,
+      "sales_bps": 1896,
+      "minimum_sales_for_caps_bps": 60,
+      "additional_sales_bps": 1836,
+      "estimated_cost_bps": 8.078
+    },
+    "gross_before": 952.4934644000975,
+    "nav_after": 951.7252322936649,
+    "traded": 384.11605321631396,
+    "turnover": 0.40327421402123653,
+    "cost": 0.7682321064326061,
+    "cash": 38.84556438710316,
+    "positions": 11,
+    "orders": 11,
+    "fills": 11,
+    "invested": 0.9591840553670253,
+    "events": []
+  },
+  "unfunded_hold_scenario": {
+    "targets_bps": {
+      "ABBV": 1085,
+      "CRWD": 862,
+      "GILD": 1200,
+      "KO": 1500,
+      "LLY": 237,
+      "LNTH": 189,
+      "MPC": 1464,
+      "ORCL": 517,
+      "PANW": 800,
+      "TGT": 1500,
+      "UNH": 323,
+      "VCTR": 323
+    },
+    "flat_price_preview": {
+      "day": "2026-12-15",
+      "price_control": {
+        "signal": "2026-12-14",
+        "targets_bps": {
+          "ABBV": 667,
+          "BDX": 1000,
+          "CRWD": 0,
+          "GILD": 667,
+          "KO": 1000,
+          "LNTH": 666,
+          "MANH": 1000,
+          "MPC": 1000,
+          "MRNA": 500,
+          "PANW": 0,
+          "RNG": 1000,
+          "TGT": 1000,
+          "TXG": 500,
+          "VCTR": 1000
+        },
+        "cash": 0.010632865836839756,
+        "orders": 14,
+        "fills": 14,
+        "traded": 1014.6625288339047,
+        "turnover": 1.0652698068358533,
+        "cost": 2.0293250576678097
+      },
+      "target_turnover": {
+        "purchases_bps": 1691,
+        "sales_bps": 1034,
+        "minimum_sales_for_caps_bps": 60,
+        "additional_sales_bps": 974,
+        "estimated_cost_bps": 5.45
+      },
+      "gross_before": 952.4934644000975,
+      "nav_after": 951.9754699249756,
+      "traded": 258.99723756103515,
+      "turnover": 0.27191497605094606,
+      "cost": 0.5179944751218954,
+      "cash": 0.009317710791126643,
+      "positions": 12,
+      "orders": 10,
+      "fills": 10,
+      "invested": 0.9999902122364646,
+      "events": []
+    }
+  }
+}

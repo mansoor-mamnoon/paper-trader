@@ -15,3 +15,20 @@ If a second answer still conflicts, a forecast is withheld, a proposed trade dro
 Run `paper-trader verify --db PATH --day YYYY-MM-DD` and inspect `valuation_warnings`. The dashboard highlights findings alongside the saved forecast and pending orders. An audit does not rewrite the forecast or the decision.
 
 The **Isolated portfolio replay** workflow with `yields_only` checks affected pending orders. Its Rust command opens the database read-only. The question includes the dated issuer, fiscal statements, computed percentages, price data, headlines and proposed weights. It withholds the original forecasts and trade justifications. No later prices or news enter the question. It can use the same underlying model, so agreement is weak evidence. The resulting `recheck.json` contains the diagnostic and transcript. The workflow cannot change the account.
+
+## Monday's pre-open diagnostic
+
+The [isolated review](https://github.com/mansoor-mamnoon/paper-trader/actions/runs/49483552070) used the same model on Monday's saved CRWD file. The model returned `approve: false` on reducing the position from 8.62% to zero. It used the corrected earnings yield of approximately −0.07%, mentioned newer quarterly growth and profitability, and questioned the strength of selling pressure. The last sentence of its explanation was truncated. The [saved result](valuation-review-2026-12-14.json) retains that defect.
+
+The conflicting opinions do not establish what caused the change. The second question omitted the old thesis and the rest of the portfolio. The diagnostic has no authority to overturn the original order. The original CRWD sale remains in the December 14 ballot.
+
+### What would keeping it cost?
+
+The `hold_scenarios` field in `verify` keeps one flagged holding at its original weight, preserves all other sales, and scales the authorized increases down to available capital. It refuses a case requiring another sale, breaking a named replacement or violating the caps. All figures below assume unchanged prices for December 15.
+
+| Paper scenario | Stocks | Orders | Traded | Slippage | Ending cash |
+|---|---:|---:|---:|---:|---:|
+| Monday's approved targets | 11 | 11 | $384.12 | $0.77 | $38.85 |
+| Keep CRWD at 8.62% | 12 | 10 | $259.00 | $0.52 | $0.01 |
+
+Keeping the stock uses the unallocated 4.10% and reduces planned purchases by another 4.52% of equity. The scenario preserves all six intended increases at smaller sizes. It changes exposure to CRWD as well as the purchase amounts, so the $0.25 cost saving cannot establish which portfolio will perform better.
