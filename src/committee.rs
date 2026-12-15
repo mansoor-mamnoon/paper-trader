@@ -29,6 +29,7 @@ pub struct Research {
     pub screen: crate::risk::Screen,
     pub prior_results: Value,
     pub issuers: BTreeMap<String, u64>,
+    pub deals: Option<crate::deals::Scan>,
     pub unavailable: BTreeMap<String, String>,
     pub financials: BTreeMap<String, Financials>,
     pub forecasts: BTreeMap<String, Forecast>,
@@ -39,7 +40,16 @@ pub struct Research {
 }
 
 impl Research {
+    // Keep older ballots replayable. At execution they can also be subject
+    // to a separately dated pre-open restriction.
+    pub(crate) fn cleared(&self, s: &str, day: &str) -> bool {
+        self.deals
+            .as_ref()
+            .is_none_or(|d| d.permits(s, self.issuers.get(s), day))
+    }
+
     pub(crate) fn set_files(&mut self, files: crate::fundamentals::CompanyFiles) {
+        self.deals = files.deals;
         self.issuers = files.issuers;
         self.unavailable = files.unavailable;
         self.financials = files.financials;
@@ -56,6 +66,7 @@ fn forecast(
     card: &Card,
     day: &str,
     financials: Option<&Financials>,
+    notice: Option<&crate::deals::Notice>,
 ) -> Result<Forecast> {
     let evidence = format!(
         "As of {day}. {} {}. {}\nSEC annual financials and any newer reported quarter (USD): {}\nComputed annual ratios {}\nHeadlines: {}",
@@ -66,6 +77,14 @@ fn forecast(
         serde_json::to_string(&financials.and_then(|f| f.valuation(card.facts.market_cap)))?,
         serde_json::to_string(&card.headlines.iter().map(|h| &h.title).collect::<Vec<_>>())?
     );
+    let evidence = if let Some(n) = notice {
+        format!(
+            "{evidence}\nSEC corporate transaction notice {} filed {}. New exposure suspended. Approval, completion, payouts and deal terms are unknown from this notice alone.",
+            n.form, n.filed
+        )
+    } else {
+        evidence
+    };
     let fields = schema(&json!({
         "quality":{"type":"boolean"},
         "thesis":{"type":"string","maxLength":220},
@@ -89,7 +108,8 @@ fn forecast(
 /// Qualifying for a sleeve never by itself authorizes an order.
 fn eligible_sleeves(card: &Card, day: &str, r: &Research) -> Vec<&'static str> {
     let mut out = Vec::new();
-    if r.screen.ceiling(&card.symbol) == 0
+    if !r.cleared(&card.symbol, day)
+        || r.screen.ceiling(&card.symbol) == 0
         || (!r.screen.day.is_empty() && r.screen.day != day)
         || card.symbol == "SPY"
         || card.facts.price <= 0.
@@ -177,8 +197,20 @@ pub fn supported(report: &Report, symbol: &str, order: &Order) -> bool {
 pub fn decide(brain: &dyn Brain, state: &mut State, report: &mut Report) -> Result<()> {
     let day = &report.day;
     let r = &mut report.research;
+    ensure!(
+        r.deals
+            .as_ref()
+            .is_none_or(|d| d.cutoff == *day && !d.checked.is_empty()),
+        "no current SEC transaction checks available"
+    );
     let results = map_questions(brain, &report.cards, |b, c| {
-        forecast(b, c, day, r.financials.get(&c.symbol))
+        forecast(
+            b,
+            c,
+            day,
+            r.financials.get(&c.symbol),
+            r.deals.as_ref().and_then(|d| d.notices.get(&c.symbol)),
+        )
     });
     for (card, result) in report.cards.iter().zip(results) {
         match result {
@@ -482,7 +514,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         sectors.insert(c.symbol.clone(), c.sector.clone());
         if !sleeves.is_empty() || state.positions.contains_key(&c.symbol) {
             dossiers.push(json!({"symbol":c.symbol,"sector":c.sector,"now_bps":portfolio::current(state,&c.symbol),
-                "sleeves_for_increase":sleeves,"max_buy_target_bps":r.screen.ceiling(&c.symbol),
+                "sleeves_for_increase":sleeves,"transaction_filing":r.deals.as_ref().and_then(|d|d.notices.get(&c.symbol)),"max_buy_target_bps":r.screen.ceiling(&c.symbol),
                 "market_signal":r.screen.signals.get(&c.symbol),"correlated_with":r.screen.correlated.get(&c.symbol),
                 "numbers":agents::facts_line(&c.facts),
                 "financials":r.financials.get(&c.symbol),"valuation":r.financials.get(&c.symbol).and_then(|f| f.valuation(c.facts.market_cap)),"forecast":r.forecasts.get(&c.symbol),
@@ -505,7 +537,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         &json!({"choices":{"type":"array","minItems":1,"maxItems":symbols.len().min(30),"items":choice}}),
     );
     let brief = format!(
-        "Date {day}. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
+        "Date {day}. A transaction filing prevents new purchases. It does not confirm a payout or justify a sale by itself. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
         r.screen.leaders,
         r.screen.retained,
         state.equity(),

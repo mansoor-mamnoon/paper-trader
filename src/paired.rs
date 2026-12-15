@@ -57,7 +57,8 @@ pub(crate) fn design(state: &State, report: &Report) -> Option<Control> {
     for s in &screen.leaders {
         let Some(c) = cards.get(s) else { continue };
         let limit = screen.ceiling(s);
-        if s == "SPY"
+        if !report.research.cleared(s, &report.day)
+            || s == "SPY"
             || limit == 0
             || c.facts.price <= 0.
             || c.facts.session_dates.first() != Some(&report.day)

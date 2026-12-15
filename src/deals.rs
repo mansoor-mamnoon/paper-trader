@@ -22,6 +22,16 @@ pub struct Scan {
     pub missing: BTreeMap<String, String>,
 }
 
+impl Scan {
+    pub(crate) fn permits(&self, symbol: &str, issuer: Option<&u64>, day: &str) -> bool {
+        self.cutoff == day
+            && issuer.is_some()
+            && self.checked.get(symbol) == issuer
+            && !self.notices.contains_key(symbol)
+            && !self.missing.contains_key(symbol)
+    }
+}
+
 #[derive(Deserialize)]
 struct FilingData {
     cik: String,

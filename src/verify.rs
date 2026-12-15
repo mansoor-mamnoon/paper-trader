@@ -298,6 +298,7 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
                     && r.research.prior_results == original.research.prior_results
                     && r.research.forecasts == original.research.forecasts
                     && r.research.issuers == original.research.issuers
+                    && r.research.deals == original.research.deals
                     && r.research.unavailable == original.research.unavailable
                     && r.research.financials == original.research.financials,
                 "saved research changed during the vote"

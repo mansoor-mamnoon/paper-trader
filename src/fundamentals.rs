@@ -206,6 +206,7 @@ pub(crate) fn checked(data: &Value, cik: u64, day: NaiveDate) -> Result<Financia
 
 #[derive(Debug, Default)]
 pub struct CompanyFiles {
+    pub deals: Option<crate::deals::Scan>,
     pub issuers: BTreeMap<String, u64>,
     pub financials: BTreeMap<String, Financials>,
     pub unavailable: BTreeMap<String, String>,
@@ -243,13 +244,22 @@ fn gather(
 
 pub fn research(symbols: &[String], cutoff: NaiveDate) -> CompanyFiles {
     let directory = issuers::directory().ok();
-    gather(symbols, directory.as_ref().map(|d| &d.companies), |cik| {
+    let mut files = gather(symbols, directory.as_ref().map(|d| &d.companies), |cik| {
         std::thread::sleep(Duration::from_millis(135));
         let url = format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json");
         let data = http::get(&url, Duration::from_secs(20)).map_err(|_| "SEC request failed")?;
         let v = serde_json::from_str::<Value>(&data).map_err(|_| "Invalid SEC response")?;
         checked(&v, cik, cutoff)
-    })
+    });
+    let mut scan = crate::deals::scan(&files.issuers, cutoff);
+    for s in symbols {
+        if !files.issuers.contains_key(s) {
+            scan.missing
+                .insert(s.clone(), "Issuer unavailable for deal screen".into());
+        }
+    }
+    files.deals = Some(scan);
+    files
 }
 
 #[cfg(test)]
