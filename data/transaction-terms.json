@@ -1,0 +1,18 @@
+[
+  {
+    "cik": 1521036,
+    "accession": "0001193125-26-384284",
+    "evidence_filed": "2026-11-05",
+    "role": "contingent_target",
+    "description": "Lantheus shareholders would receive $102.50 cash plus a contingent value right for up to $12 on completion. The simulator cannot carry that right.",
+    "source": "https://www.sec.gov/Archives/edgar/data/1521036/000119312526448622/lnth-20260930.htm"
+  },
+  {
+    "cik": 1570827,
+    "accession": "0001104659-26-116412",
+    "evidence_filed": "2026-11-05",
+    "role": "continuing_acquirer",
+    "description": "Victory Capital is acquiring First Eagle. Victory shares remain outstanding. Account for dilution and integration risk.",
+    "source": "https://www.sec.gov/Archives/edgar/data/1570827/000119312526448759/vctr-20260930.htm"
+  }
+]

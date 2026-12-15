@@ -8,6 +8,8 @@ use std::{collections::BTreeMap, thread, time::Duration};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Notice {
+    #[serde(default)]
+    pub review: Option<Review>,
     pub form: String,
     pub filed: NaiveDate,
     pub accession: String,
@@ -22,12 +24,68 @@ pub struct Scan {
     pub missing: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    ContingentTarget,
+    ContinuingAcquirer,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Review {
+    pub cik: u64,
+    pub accession: String,
+    pub evidence_filed: NaiveDate,
+    pub role: Role,
+    pub description: String,
+    pub source: String,
+    #[serde(default)]
+    pub resolved_filed: Option<NaiveDate>,
+}
+static TERMS: std::sync::LazyLock<Vec<Review>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../data/transaction-terms.json"))
+        .expect("valid reviewed transaction terms")
+});
+fn active(cik: u64, day: NaiveDate) -> impl Iterator<Item = &'static Review> {
+    TERMS.iter().filter(move |t| {
+        t.cik == cik && t.evidence_filed < day && t.resolved_filed.is_none_or(|d| d >= day)
+    })
+}
+
+/// A previously authorized purchase still requires a conversion the simulator
+/// can represent. Only reviewed target terms block an existing instruction.
+pub(crate) fn restrictions(r: &Report) -> BTreeMap<String, Review> {
+    let Ok(day) = r.day.parse() else {
+        return BTreeMap::new();
+    };
+    r.research
+        .issuers
+        .iter()
+        .filter_map(|(s, &id)| {
+            let terms = active(id, day).find(|t| t.role == Role::ContingentTarget)?;
+            Some((s.clone(), terms.clone()))
+        })
+        .collect()
+}
+
 impl Scan {
     pub(crate) fn permits(&self, symbol: &str, issuer: Option<&u64>, day: &str) -> bool {
         self.cutoff == day
             && issuer.is_some()
             && self.checked.get(symbol) == issuer
-            && !self.notices.contains_key(symbol)
+            && self.notices.get(symbol).is_none_or(|n| {
+                n.review.as_ref().is_some_and(|v| {
+                    v.role == Role::ContinuingAcquirer
+                        && Some(&v.cik) == issuer
+                        && v.accession == n.accession
+                        && day
+                            .parse::<NaiveDate>()
+                            .is_ok_and(|d| v.evidence_filed < d && n.filed < d)
+                })
+            })
+            && issuer
+                .zip(day.parse().ok())
+                .is_some_and(|(&id, d)| !active(id, d).any(|t| t.role == Role::ContingentTarget))
             && !self.missing.contains_key(symbol)
     }
 }
@@ -91,7 +149,9 @@ fn inspect(raw: &str, cik: u64, cutoff: NaiveDate) -> Result<Option<Notice>> {
                 }),
             "invalid filing accession"
         );
+        let review = active(cik, cutoff).find(|v| v.accession == id).cloned();
         latest = Some(Notice {
+            review,
             form,
             filed,
             url: format!(
@@ -152,6 +212,39 @@ pub fn audit(snapshot: &str) -> Result<Scan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clearance_is_specific_to_the_issuer_notice_and_evidence_date() {
+        let mut scan: Scan =
+            serde_json::from_str(include_str!("../docs/deal-scan-2026-12-14.json")).unwrap();
+        let day = "2026-12-14";
+        let voter = 1_570_827;
+        let permits = |scan: &Scan| scan.permits("VCTR", Some(&voter), day);
+        assert_eq!(scan.checked.len(), 31);
+        assert!(!permits(&scan));
+        assert!(scan.permits("AAPL", Some(&320_193), day));
+        assert!(!scan.permits("AAPL", None, day));
+        scan.missing.insert("AAPL".into(), "unavailable".into());
+        assert!(!scan.permits("AAPL", Some(&320_193), day));
+        for (s, n) in &mut scan.notices {
+            let cik = scan.checked[s];
+            let data = serde_json::json!({"cik":cik.to_string(),"filings":{"recent":{
+                "form":[n.form],"filingDate":[n.filed],"accessionNumber":[n.accession]}}})
+            .to_string();
+            let notice = |date: &str| inspect(&data, cik, date.parse().unwrap()).unwrap().unwrap();
+            assert!(notice("2026-11-05").review.is_none());
+            assert!(notice("2026-11-06").review.is_some());
+            *n = notice(day);
+        }
+        assert!(!scan.permits("LNTH", Some(&1_521_036), day));
+        scan.notices.remove("LNTH");
+        assert!(!scan.permits("LNTH", Some(&1_521_036), day));
+        assert!(permits(&scan));
+        assert!(!scan.permits("VCTR", Some(&1_521_036), day));
+        assert!(!scan.permits("VCTR", Some(&voter), "2026-12-15"));
+        scan.notices.get_mut("VCTR").unwrap().accession.push('1');
+        assert!(!permits(&scan));
+    }
+
     #[test]
     fn excludes_future_same_day_ordinary_and_expired_filings() {
         let day = "2026-12-14".parse().unwrap();

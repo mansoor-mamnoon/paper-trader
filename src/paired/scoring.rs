@@ -62,6 +62,9 @@ impl Control {
         );
         let mut missing_windows = BTreeSet::new();
         for (s, o) in initial.pending.iter().chain(&self.orders) {
+            if o.side == "BUY" && self.restricted.contains(s) {
+                continue;
+            }
             if prices
                 .get(s)
                 .and_then(|w| if o.side == "BUY" { w.buy } else { w.sell })

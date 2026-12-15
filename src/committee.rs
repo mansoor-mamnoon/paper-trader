@@ -79,8 +79,14 @@ fn forecast(
     );
     let evidence = if let Some(n) = notice {
         format!(
-            "{evidence}\nSEC corporate transaction notice {} filed {}. New exposure suspended. Approval, completion, payouts and deal terms are unknown from this notice alone.",
-            n.form, n.filed
+            "{evidence}\nSEC corporate transaction notice {} filed {}. {} Do not assume completion or a payment.",
+            n.form,
+            n.filed,
+            n.review
+                .as_ref()
+                .map_or("Unreviewed terms. New exposure suspended.", |v| v
+                    .description
+                    .as_str())
         )
     } else {
         evidence
@@ -537,7 +543,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         &json!({"choices":{"type":"array","minItems":1,"maxItems":symbols.len().min(30),"items":choice}}),
     );
     let brief = format!(
-        "Date {day}. A transaction filing prevents new purchases. It does not confirm a payout or justify a sale by itself. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
+        "Date {day}. Unresolved transaction notices restrict exposure. A filing alone does not confirm a payout or justify a sale. Check the issuer role. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
         r.screen.leaders,
         r.screen.retained,
         state.equity(),

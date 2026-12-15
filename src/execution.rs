@@ -195,8 +195,13 @@ pub fn execute(store: &Store, state: &mut State, prices: &Prices, at: f64) -> Re
         .pop()
         .map(|(_, body)| serde_json::from_str::<crate::desk::Report>(&body))
         .transpose()?
-        .filter(|r| r.at == signal)
-        .and_then(|r| r.research.plan);
+        .filter(|r| r.at == signal);
+    let restrictions = ballot
+        .as_ref()
+        .map(crate::deals::restrictions)
+        .unwrap_or_default();
+    let mut blocked_sales = BTreeMap::new();
+    let ballot = ballot.and_then(|r| r.research.plan);
     let mut replaces = BTreeMap::new();
     if let Some(plan) = ballot {
         for t in plan.targets {
@@ -204,6 +209,9 @@ pub fn execute(store: &Store, state: &mut State, prices: &Prices, at: f64) -> Re
                 p.sector = t.sector;
             }
             if !t.choice.replaces.is_empty() {
+                if restrictions.contains_key(&t.choice.symbol) {
+                    blocked_sales.insert(t.choice.replaces.clone(), t.choice.symbol.clone());
+                }
                 replaces.insert(t.choice.symbol, t.choice.replaces);
             }
         }
@@ -222,6 +230,19 @@ pub fn execute(store: &Store, state: &mut State, prices: &Prices, at: f64) -> Re
                     &format!("{} {s} expired: {reason}", o.side),
                 )
             };
+            if buy && let Some(terms) = restrictions.get(s) {
+                expire(&format!(
+                    "unsupported contingent consideration. {} {}",
+                    terms.description, terms.source
+                ))?;
+                continue;
+            }
+            if !buy && let Some(new_symbol) = blocked_sales.get(s) {
+                expire(&format!(
+                    "replacement {new_symbol} has unsupported contingent consideration"
+                ))?;
+                continue;
+            }
             let Some(w) = prices.get(s) else {
                 expire("no equity tape")?;
                 continue;
@@ -471,6 +492,93 @@ mod tests {
         .unwrap();
         assert_eq!(s.cash, 900.);
         assert_eq!(db.fill_count().unwrap(), 0);
+        assert!(s.pending.is_empty());
+    }
+
+    #[test]
+    fn a_restricted_buy_preserves_its_named_exit_and_unrelated_buys() {
+        use crate::portfolio::{Choice, Plan, Target};
+        let db = Store::open(":memory:").unwrap();
+        let fri = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let at = timestamp(fri, 50) as f64;
+        let mut s = State {
+            cash: 900.,
+            ..State::default()
+        };
+        s.positions.insert(
+            "OLD".into(),
+            Position {
+                symbol: "OLD".into(),
+                quantity: 1.,
+                market_value: 100.,
+                ..Position::default()
+            },
+        );
+        for (symbol, side, bps) in [
+            ("OLD", "SELL", 0),
+            ("NEW", "BUY", 1000),
+            ("ACQUIRER", "BUY", 1000),
+        ] {
+            s.pending.insert(
+                symbol.into(),
+                Order {
+                    at,
+                    side: side.into(),
+                    target_bps: Some(bps),
+                    ..Order::default()
+                },
+            );
+        }
+        let mut report = crate::desk::Report {
+            day: fri.to_string(),
+            at,
+            ..Default::default()
+        };
+        report.research.issuers =
+            [("NEW".into(), 1_521_036), ("ACQUIRER".into(), 1_570_827)].into();
+        report.research.plan = Some(Plan {
+            targets: vec![Target {
+                choice: Choice {
+                    symbol: "NEW".into(),
+                    sleeve: "quality".into(),
+                    desired_bps: 1000,
+                    reason: "paired".into(),
+                    replaces: "OLD".into(),
+                },
+                sector: "chips".into(),
+                current_bps: 0,
+                target_bps: 1000,
+                action: "REPLACE".into(),
+            }],
+            ..Default::default()
+        });
+        db.put_report("2026-12-11", at, &serde_json::to_string(&report).unwrap())
+            .unwrap();
+        let w = Window {
+            sell: Some(100.),
+            buy: Some(100.),
+            whole_only: false,
+        };
+        let prices = [("OLD".into(), w), ("NEW".into(), w), ("ACQUIRER".into(), w)].into();
+        execute(
+            &db,
+            &mut s,
+            &prices,
+            timestamp(calendar::next(fri), 55) as f64,
+        )
+        .unwrap();
+        assert_eq!(db.fill_count().unwrap(), 1);
+        assert_eq!(db.fills(1).unwrap()[0].symbol, "ACQUIRER");
+        assert_eq!(s.positions["OLD"].quantity, 1.);
+        assert!(!s.positions.contains_key("NEW"));
+        assert_eq!(
+            db.events(10)
+                .unwrap()
+                .iter()
+                .filter(|e| e.2.contains("unsupported contingent"))
+                .count(),
+            2
+        );
         assert!(s.pending.is_empty());
     }
 

@@ -18,6 +18,7 @@ pub(crate) struct Control {
     targets: BTreeMap<String, u32>,
     sectors: BTreeMap<String, String>,
     orders: BTreeMap<String, Order>,
+    restricted: BTreeSet<String>,
 }
 
 pub(crate) fn design(state: &State, report: &Report) -> Option<Control> {
@@ -128,6 +129,7 @@ pub(crate) fn design(state: &State, report: &Report) -> Option<Control> {
         );
     }
     Some(Control {
+        restricted: crate::deals::restrictions(report).into_keys().collect(),
         day,
         basis,
         targets,
@@ -141,6 +143,8 @@ impl Control {
         let db = Store::open(":memory:")?;
         let mut book = initial.clone();
         book.pending.clone_from(&self.orders);
+        book.pending
+            .retain(|s, o| o.side != "BUY" || !self.restricted.contains(s));
         for (s, p) in &mut book.positions {
             if let Some(sector) = self.sectors.get(s) {
                 p.sector.clone_from(sector);

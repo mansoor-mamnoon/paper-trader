@@ -188,8 +188,15 @@ pub fn preview(state: &State, report: &Report) -> Result<Value> {
             && (gross - next.equity() - traded * execution::SLIPPAGE).abs() < 1e-6,
         "flat price rehearsal did not reconcile"
     );
+    let mut restrictions = crate::deals::restrictions(report);
+    restrictions.retain(|s, _| {
+        state
+            .pending
+            .get(s)
+            .is_some_and(|order| order.side == "BUY")
+    });
     Ok(
-        json!({"day":day,"price_control":crate::paired::preview(state, report, &prices, at,&fills,gross-next.equity())?,"target_turnover":report.research.plan.as_ref().unwrap().turnover(),"gross_before":gross,"nav_after":next.equity(),"traded":traded,"turnover":traded/gross,
+        json!({"day":day,"execution_restrictions":restrictions,"price_control":crate::paired::preview(state, report, &prices, at,&fills,gross-next.equity())?,"target_turnover":report.research.plan.as_ref().unwrap().turnover(),"gross_before":gross,"nav_after":next.equity(),"traded":traded,"turnover":traded/gross,
         "cost":gross-next.equity(),"cash":next.cash,"positions":next.positions.len(),"orders":state.pending.len(),
         "fills":fills.len(),"invested":1.-next.cash/next.equity(),"events":db.events(state.pending.len())?}),
     )
