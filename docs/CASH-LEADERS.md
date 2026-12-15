@@ -39,7 +39,7 @@ The sales control cleared SPY over the full sample but lagged substantially from
 
 ## Can we rely on the sales result?
 
-**No.** All 35 quarterly allocations and all baseline returns matched the first comparison. The [sales stress tests](sales-control.json) beat SPY over the continuous period, including at 50 bp each way. The advantage at that cost was only 0.25 percentage points a year. Every variant trailed in the later period.
+**No.** All 35 quarterly allocations and all baseline returns matched the first comparison. The [sales stress tests](sales-control.json) beat SPY over the continuous period, including at 50 bp each way. Using unrounded returns, the advantage at that cost was only 24.5 basis points a year. Every variant trailed in the later period.
 
 | Sales ranking | 2018–22 | Jan 2023–Aug 2026 | Continuous | Worst drawdown | Turnover | Extension |
 |---|---:|---:|---:|---:|---:|---:|
@@ -52,6 +52,6 @@ The sales control cleared SPY over the full sample but lagged substantially from
 
 The baseline led in 51 of 93 overlapping one-year periods. The middle 95% of the six-month block resamples spanned −6.29 to +7.66 percentage points of annualized difference. Of 35 single-stock exclusions, 32 still led. Removing BA, GOOG or PG separately erased the advantage. The range ran from 14.27% without PG to 17.63% without CI. These are full replays with different later holdings, so the difference cannot all be attributed to the omitted company.
 
-This control helped most during earlier years. For example, in 2022 the continuous portfolio lost 7.66% against SPY's 18.17% decline. From January to August 2026 it gained only 0.38% against SPY's 13.08%. The short September to December extension reversed that relative direction again. The evidence does not justify allocating money to the sales rule or selecting a preferred trading calendar after observing all the results.
+The sales rule beat SPY in every calendar year from 2018 to 2022. It led in only one of the next four years through August 2026, including the partial year. WMT and UNH appeared in all 35 quarterly portfolios. MCK appeared in 29. Repeated holdings tie the results to a small group of companies. For example, in 2022 the continuous portfolio lost 7.66% against SPY's 18.17% decline. From January to August 2026 it gained only 0.38% against SPY's 13.08%. The short September to December extension reversed that relative direction again. The evidence does not justify allocating money to the sales rule or selecting a preferred trading calendar after observing all the results.
 
 To reproduce, add `--sales-control` to the `cash-leaders` command above. The command without this flag still reproduces the original comparison byte for byte.
