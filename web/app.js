@@ -374,8 +374,35 @@ function paired(d) {
     <p class="small muted">The price rule spreads capital across the saved price leaders within exposure limits. Each comparison uses filled quantities and prices from both trading windows. Missing data can leave a pair unscored. Five-session windows overlap. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/PAIRED.md">Read the method</a></p>`;
 }
 
+function cadence(d) {
+  const box = $("cadence"), c = d.outcomes?.cadence;
+  const reversals = Object.entries(d.early_reversals || {});
+  box.hidden = !c && !reversals.length;
+  if (box.hidden) return;
+  const pctWeight = x => (x / 100).toFixed(2) + "%";
+  reversals.sort((a,b) => b[1].beyond_stock_cap_bps - a[1].beyond_stock_cap_bps);
+  const notes = reversals.map(([s,x]) => {
+    const a = x.cap_only_preview;
+    const prev = x.previous;
+    const cap = x.side === "SELL" && x.stock_cap_bps > 0 ? x.beyond_stock_cap_bps ?
+      ` The 15% stock cap requires selling ${pctWeight(x.stock_cap_bps)} of equity. The remaining ${pctWeight(x.beyond_stock_cap_bps)} goes beyond that limit.` : " This entire cut brings the stock back to the 15% limit." : "";
+    const forecast = x.new_excess_bps == null || !x.beyond_stock_cap_bps ? "" : ` The new five-session forecast versus SPY changed from ${pct(prev.original_excess_bps/100)} to ${pct(x.new_excess_bps/100)}.`;
+    const alternative = a?.target_bps != null ? ` Keeping ${esc(s)} at ${pctWeight(a.target_bps)} instead would leave ${usd(a.cash)} cash and ${(100*a.invested).toFixed(2)}% invested at unchanged prices. Other executable targets stay fixed.` : "";
+    return `<li><b>${esc(s)}</b> · ${x.side === "SELL" ? "Sell" : "Buy"} ${pctWeight(x.change_bps)} of equity after ${prev.sessions_completed} of 5 sessions.${cap}${forecast}${alternative}</li>`;
+  });
+  const row = (label,r) => [label, r.scored + " / " + r.due, r.scored ? r.ahead + " / " + r.scored : "—",
+    r.mean_daily_vs_frozen == null ? "—" : pct(r.mean_daily_vs_frozen*100), r.mean_turnover == null ? "—" : (r.mean_turnover*100).toFixed(2) + "%"];
+  box.innerHTML = `<div class="head"><h2>Does trading again pay?</h2><span class="label">Five-session comparison</span></div>
+    ${notes.length ? `<p class="small">Orders that would reverse part or all of a recent trade before its forecast ends</p><ul class="list small">${notes.join("")}</ul>` : ""}
+    ${c ? `<p class="small">Compare the next four sessions of actual paper trades with keeping the first closing portfolio unchanged. Latest period · ${esc(c.latest_start)} to ${esc(c.latest_end)}.</p>
+    ${c.rolling.due ? `<div class="scroll">${table(["Windows","Scored / due","Ahead","Mean vs holding","Mean traded"],[row("Non-overlapping",c.non_overlapping),row("Rolling",c.rolling)])}</div>` :
+    '<p class="small muted">Waiting for the fifth close. No results yet.</p>'}` : ""}
+    <p class="small muted">Positive differences favor daily trading after costs. Rolling periods share trading days. The alternatives shown here cannot change orders. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/CADENCE.md">Review the comparison</a></p>`;
+}
+
 function portfolio(d) {
   paired(d);
+  cadence(d);
   const research = d.latest?.research, p = research?.plan, o = d.outcomes;
   const f = d.forward;
   $("forward").hidden = !f;
