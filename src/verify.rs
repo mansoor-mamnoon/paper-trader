@@ -207,6 +207,63 @@ pub fn preview(state: &State, report: &Report) -> Result<Value> {
     )
 }
 
+/// Retain one recently purchased name up to its hard cap. Preserve all other
+/// executable instructions. Never trim a second name to make room.
+pub(crate) fn cap_only(state: &State, r: &Report, symbol: &str) -> Result<Value> {
+    let mut copy = state.clone();
+    let mut alternative = r.clone();
+    let restricted = crate::deals::restrictions(r);
+    let plan = alternative.research.plan.as_mut().context("no plan")?;
+    let mut kept = None;
+    let mut omitted = vec![];
+    for t in &mut plan.targets {
+        let s = &t.choice.symbol;
+        ensure!(t.choice.replaces != symbol, "linked exit");
+        if restricted.contains_key(s) && t.target_bps > t.current_bps {
+            ensure!(t.choice.replaces.is_empty(), "restricted replacement");
+            omitted.push(s.clone());
+            t.target_bps = t.current_bps;
+            t.action = if t.current_bps == 0 { "SKIP" } else { "HOLD" }.into();
+            copy.pending.remove(s);
+        }
+        if s != symbol {
+            continue;
+        }
+        let target = t.current_bps.min(NAME);
+        ensure!(
+            target > t.target_bps && t.choice.replaces.is_empty(),
+            "no discretionary reduction"
+        );
+        let order = copy.pending.get_mut(s).context("missing reduction")?;
+        ensure!(order.side == "SELL", "expected reduction");
+        t.target_bps = target;
+        kept = Some(target);
+        t.choice.desired_bps = t.current_bps;
+        t.choice.sleeve = "retained".into();
+        if target == t.current_bps {
+            copy.pending.remove(s);
+            t.action = "HOLD".into();
+        } else {
+            order.target_bps = Some(target);
+            order.weight = f64::from(target);
+            t.action = "TRIM".into();
+        }
+    }
+    let target = kept.context("no reduction")?;
+    plan.cash_bps = TOTAL
+        .checked_sub(plan.targets.iter().map(|t| t.target_bps).sum())
+        .context("would require cutting another purchase")?;
+    let sim = preview(&copy, &alternative)?;
+    ensure!(
+        sim["fills"].as_u64() == Some(copy.pending.len() as u64),
+        "remaining orders cannot all fill"
+    );
+    Ok(
+        json!({"target_bps":target,"omitted_restricted":omitted,"fills":sim["fills"],
+        "traded":sim["traded"],"cost":sim["cost"],"cash":sim["cash"],"invested":sim["invested"]}),
+    )
+}
+
 /// Read-only cost of keeping one flagged holding. Preserve every other sale,
 /// shrink existing buy authorizations to fit and never open an unvoted name.
 fn hold_case(state: &State, report: &Report, keep: &str) -> Result<Value> {

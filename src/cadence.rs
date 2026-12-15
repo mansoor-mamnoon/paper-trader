@@ -97,7 +97,13 @@ pub(crate) fn reversals(db: &Store, state: &State, r: &Report) -> Result<Value> 
         }
         let amount = t.target_bps.abs_diff(t.current_bps);
         let required = t.current_bps.saturating_sub(portfolio::NAME).min(amount);
-        out[s] = json!({"previous":previous,"side":order.side,"change_bps":amount,
+        let alternative = if order.side == "SELL" && amount > required {
+            crate::verify::cap_only(state, r, s)
+                .unwrap_or_else(|err| json!({"unavailable":err.to_string()}))
+        } else {
+            Value::Null
+        };
+        out[s] = json!({"cap_only_preview":alternative,"previous":previous,"side":order.side,"change_bps":amount,
             "stock_cap_bps":required,"beyond_stock_cap_bps":amount-required,
             "new_excess_bps":r.research.forecasts.get(s).map(|f|f.excess_bps)});
     }
