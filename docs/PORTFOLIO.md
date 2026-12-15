@@ -18,6 +18,7 @@ The production desk works in New York exchange sessions. SPY is a reference seri
 | `fundamentals.rs` and `committee.rs` | Match fiscal periods, check filing dates, collect independent forecasts, review the full proposed book |
 | `trend.rs`, `risk.rs` and `study.rs` | Compute aligned returns, volatility, pair correlations and the [historical comparisons](RESEARCH.md) |
 | `paired.rs` and `paired/scoring.rs` | Replay the saved price leaders in isolation, then compare both sets of fills against holding at the first and fifth closes |
+| `cadence.rs` and `cadence/scoring.rs` | Identify reversals during open forecasts and [compare repeated trading with holding](CADENCE.md) through the fifth close |
 | `forward.rs` | Compare gross closing marks after actual paper costs against SPY with distributions in cash |
 | `portfolio.rs` | Reserve retained holdings, enforce exposure limits and scale increases down to available room |
 | `calendar.rs` and `execution.rs` | Set regular trading windows and settlement dates, apply partial sales, track restricted purchases |

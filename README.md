@@ -40,6 +40,8 @@ The [ledger before the screen](https://github.com/mansoor-mamnoon/paper-trader/t
 
 The [matched execution comparison](docs/PAIRED.md) measures what the agents add over a capped price rule and keeping the starting positions. On December 14 the account lost 0.39% against a 1.11% decline in SPY. Agent decisions finished $2.79 ahead of the price rule. The purchases lost $3.75 by the close. The sales accounted for the advantage over holding. One day cannot establish skill.
 
+The [five-session holding comparison](docs/CADENCE.md) tests whether the agents add value by trading again before a forecast ends. It freezes the first closing portfolio and measures the effect of all subsequent fills through the fifth close. Monday's five purchases produced three proposed reductions for Tuesday. The stock limit explains all of KO and TGT and only 0.13 percentage points of GILD's 3.13-point reduction. Keeping GILD at its limit would leave 96.53% invested at unchanged prices. The approved plan still projects 93.53%. The first comparison needs the December 18 close.
+
 ## How the desk works
 
 ![Company evidence, eight agents, exposure checks, execution and outcome measurement](docs/architecture.svg)
