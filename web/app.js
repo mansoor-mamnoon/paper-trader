@@ -176,6 +176,9 @@ function desk(d) {
   const screen = r?.research?.screen;
   const cards = r?.cards || [];
   const scan = r?.research?.deals;
+  const clipped = new Set(Object.entries(r?.research?.forecasts || {})
+    .filter(([,f]) => !scan && [...(f.thesis || "")].length === 220 && !/[.!?]$/.test(f.thesis.trim()))
+    .map(([s]) => s));
   const gaps = cards.filter(c => !r?.research?.financials?.[c.symbol]).map(c => c.symbol);
   $("screen").hidden = !screen?.day;
   if (screen?.day) {
@@ -184,6 +187,7 @@ function desk(d) {
       <p class="mono small">${esc(screen.leaders.join(" · ") || "No qualifying stocks")}</p>
       <p class="small muted">Research shortlist only. Returns compare each stock with SPY and exclude the most recent 21 sessions. ${esc(note?.detail)}</p>
       <p class="small">Annual SEC statements matched for ${cards.length-gaps.length} of ${cards.length} stocks at decision time.${gaps.length ? " Missing for " + esc(gaps.join(", ")) + "." : ""}</p>
+      ${clipped.size ? `<p class="small"><b>${clipped.size} forecast explanations may be cut off.</b> They reach the old 220-character limit without ending punctuation. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/VALUATION.md#incomplete-forecast-text">How new forecasts are checked</a></p>` : ""}
       ${scan ? `<p class="small">SEC transaction checks completed for ${cards.filter(c => scan.checked[c.symbol]).length} of ${cards.length} stocks. Notices found for ${esc(Object.keys(scan.notices).join(", ") || "no issuers")}.</p>` : ""}`;
   }
   const decided = {};
@@ -205,7 +209,7 @@ function desk(d) {
       ${quarter ? `<p class="small">Quarter ended ${esc(quarter.period)} · Filed ${esc(quarter.filed)} · Sales${quarter.used_tax_inclusive_revenue ? " including assessed tax" : ""} ${usd(quarter.revenue_usd)} · Year-over-year change ${pct(quarter.revenue_growth_yoy_pct)} · Net income ${usd(quarter.net_income_usd)}</p>` : ""}
       ${transaction ? `<p class="small"><b>Transaction review</b> · ${transaction}</p>` : ""}
       ${warning ? `<p class="small"><span class="badge hot">Yield discrepancy</span> ${esc(warning)} Original forecast preserved below.</p>` : ""}
-      ${forecast ? `<div class="forecast"><span class="label">Five sessions · uncalibrated estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)} <i>Invalidated by ${esc(forecast.invalidation)}</i></p></div>` : ""}
+      ${forecast ? `<div class="forecast"><span class="label">Five sessions · uncalibrated estimate</span><p>${forecast.beat_spy_pct}% chance of beating SPY · ${pct(forecast.excess_bps/100)} expected excess · ${(forecast.downside_bps/100).toFixed(2)}% downside scenario</p><p>${esc(forecast.thesis)}${clipped.has(c.symbol) ? ' <span class="badge hot">Possibly cut off</span>' : ""}</p><p><i>Invalidated by ${esc(forecast.invalidation)}</i></p></div>` : ""}
       ${c.sector_tape || r.tapes?.[c.sector] ? `<details><summary>Recorded sector sample</summary><p class="small muted">${esc(c.sector_tape || r.tapes[c.sector])}</p></details>` : ""}
       ${heads ? `<ul class="heads">${heads}</ul>` : '<p class="small muted">No headlines found.</p>'}
       ${c.holding?.entry_evidence ? `<p class="small"><b>Entry evidence (historical context):</b> ${esc(c.holding.entry_evidence.title)}</p>` : ""}

@@ -10,6 +10,12 @@ Rust checks explicit percentage claims about earnings and operating cash yields 
 
 If a second answer still conflicts, a forecast is withheld, a proposed trade dropped, a review vetoed or a cash increment reduced to zero. Exposure caps still apply. The checker recognizes certain named percentages in plain English. It can miss ambiguous wording, unlabeled figures, unsupported news, wrong units in dollar amounts and claims about a different company. It cannot validate an investment thesis.
 
+## Incomplete forecast text
+
+In the December 14 record, 26 of 31 forecast explanations reached exactly 220 characters without ending punctuation. Several stop in the middle of a word. This can hide a qualification or the risk behind an estimate. The original answers are preserved. The dashboard flags suspected clipping on older ballots.
+
+New forecasts request a short explanation and an invalidation, with room in the response format for 480 and 240 characters respectively. Empty or oversized text and text at the exact limit without terminal punctuation trigger the same single retry as a yield error. Rust counts Unicode characters. A second failure excludes the forecast from purchase eligibility. This check can miss a fragment below the limit or flag a complete phrase at the boundary. It cannot tell whether the analysis is correct.
+
 ## Auditing a saved ballot
 
 Run `paper-trader verify --db PATH --day YYYY-MM-DD` and inspect `valuation_warnings`. The dashboard highlights findings alongside the saved forecast and pending orders. An audit does not rewrite the forecast or the decision.
