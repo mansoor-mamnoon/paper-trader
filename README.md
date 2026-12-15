@@ -32,6 +32,8 @@ The original price screen did better in the later period. Both periods are publi
 
 The [ledger before the screen](https://github.com/mansoor-mamnoon/paper-trader/tree/a86ce27abd03683dc8bf59fd045e1027caac3a80) recorded $9,198.60 in traded value from a $1,000 start. Only 3 of 28 closed trades made money. Closed trades exclude open holdings and span earlier policies. Starting with the new screen, Rust separately compares the proposed changes against keeping the previous weights for five sessions. It counts both sides of trading costs. The manager and reviewer see only previously matured results. A separate turnover check estimates which sales the exposure limits require and how much additional trading the agents propose.
 
+The [matched execution comparison](docs/PAIRED.md) measures what the agents add over a capped price rule and keeping the starting positions. On December 14 the account lost 0.39% against a 1.11% decline in SPY. Agent decisions finished $2.79 ahead of the price rule. The purchases lost $3.75 by the close. The sales accounted for the advantage over holding. One day cannot establish skill.
+
 ## How the desk works
 
 ![Company evidence, eight agents, exposure checks, execution and outcome measurement](docs/architecture.svg)
