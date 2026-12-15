@@ -374,6 +374,12 @@ function portfolio(d) {
     const warnings = Object.entries(d.valuation_warnings || {}).filter(([s]) => d.pending?.[s]).map(([,message]) => message);
     $("valuation-warnings").hidden = !warnings.length;
     $("valuation-warnings").textContent = "Pending order evidence · " + warnings.join(" ") + " The original rationale is preserved in the decision record.";
+    if (warnings.length) {
+      const method = document.createElement("a");
+      method.href = "https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/VALUATION.md";
+      method.textContent = "Review the arithmetic and second opinion";
+      $("valuation-warnings").append(" ", method);
+    }
     const sim = d.flat_price_preview;
     $("preview").hidden = !sim;
     if (sim) $("preview").textContent = `If prices stay flat on ${sim.day}, the simulator fills ${sim.fills} of ${sim.orders} orders, trades ${usd(sim.traded)}, charges ${usd(sim.cost)} in slippage and leaves ${usd(sim.cash)} cash. Actual prices and availability can change.`;
