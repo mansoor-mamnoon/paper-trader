@@ -36,3 +36,22 @@ Reproduce with `cargo run --release --locked --offline -- cash-leaders --cache P
 ### Follow-up on the sales control
 
 The sales control cleared SPY over the full sample but lagged substantially from January 2023. Repeat the complete stress battery on the identical sales ranking and verify that all 35 original allocations and all baseline returns match. Report how many exclusions still beat SPY. This comparison is prompted by the observed outcome. The later-period failure stands regardless of the other tests.
+
+## Can we rely on the sales result?
+
+**No.** All 35 quarterly allocations and all baseline returns matched the first comparison. The [sales stress tests](sales-control.json) beat SPY over the continuous period, including at 50 bp each way. The advantage at that cost was only 0.25 percentage points a year. Every variant trailed in the later period.
+
+| Sales ranking | 2018–22 | Jan 2023–Aug 2026 | Continuous | Worst drawdown | Turnover | Extension |
+|---|---:|---:|---:|---:|---:|---:|
+| Quarterly | 15.96% | 15.08% | 15.41% | 21.69% | 1.49× | +1.06% |
+| 50 bp each side | 15.34% | 14.60% | 14.90% | 21.69% | 1.49× | +0.93% |
+| Monthly | 16.00% | 17.06% | 16.36% | 22.14% | 2.45× | +2.64% |
+| Shift one month | 15.15% | 18.50% | 16.17% | 23.11% | 1.71× | −0.56% |
+| Shift two months | 14.82% | 16.71% | 15.43% | 28.87% | 1.51× | +0.56% |
+| SPY reinvested | 9.21% | 22.32% | 14.65% | 33.70% | 0.12× | −7.82% |
+
+The baseline led in 51 of 93 overlapping one-year periods. The middle 95% of the six-month block resamples spanned −6.29 to +7.66 percentage points of annualized difference. Of 35 single-stock exclusions, 32 still led. Removing BA, GOOG or PG separately erased the advantage. The range ran from 14.27% without PG to 17.63% without CI. These are full replays with different later holdings, so the difference cannot all be attributed to the omitted company.
+
+This control helped most during earlier years. For example, in 2022 the continuous portfolio lost 7.66% against SPY's 18.17% decline. From January to August 2026 it gained only 0.38% against SPY's 13.08%. The short September to December extension reversed that relative direction again. The evidence does not justify allocating money to the sales rule or selecting a preferred trading calendar after observing all the results.
+
+To reproduce, add `--sales-control` to the `cash-leaders` command above. The command without this flag still reproduces the original comparison byte for byte.

@@ -30,6 +30,10 @@ A [separate quarterly test](docs/QUALITY.md) ranked profitable, growing stocks u
 
 [Expanding the filing archive and checking sales figures](docs/COVERAGE.md) raised matched coverage to 77.2%. Quarterly returns rose to 14.37% annualized, still below SPY’s 14.65%. The revenue check alone changed the stock list at 34 of 35 reviews. From the August 31 close through December 11, 2026, this version lost 14.72% against a 7.82% loss for SPY. The rule remains research-only.
 
+Two more quarterly tests missed the benchmark in both periods. [Sustained growth](docs/PERSISTENCE.md) earned 11.95% annualized and [earnings backed by operating cash](docs/CASH-LEADERS.md) earned 12.59%. Their results cover 2018 through August 2026.
+
+**The strongest full-period comparison was ranking profitable, growing companies by sales alone.** It earned 15.41% annualized against 14.65% for SPY and had a smaller drawdown. But it trailed by 7.24 percentage points annually from January 2023 through August 2026. [Timing, cost and stock exclusion checks](docs/CASH-LEADERS.md#can-we-rely-on-the-sales-result) show why it remains research-only.
+
 The original price screen did better in the later period. Both periods are published, including a higher-cost simulation. The historical data omit 117 of 695 symbols, and the retention rule was added after seeing initial results. The agent portfolio must earn its own record prospectively. A positive model forecast is an uncalibrated opinion. Eight roles can share one model and the same errors.
 
 The [ledger before the screen](https://github.com/mansoor-mamnoon/paper-trader/tree/a86ce27abd03683dc8bf59fd045e1027caac3a80) recorded $9,198.60 in traded value from a $1,000 start. Only 3 of 28 closed trades made money. Closed trades exclude open holdings and span earlier policies. Starting with the new screen, Rust separately compares the proposed changes against keeping the previous weights for five sessions. It counts both sides of trading costs. The manager and reviewer see only previously matured results. A separate turnover check estimates which sales the exposure limits require and how much additional trading the agents propose.
