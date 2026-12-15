@@ -1,4 +1,5 @@
 //! Review executions that would be reversed before their forecast matures.
+pub(crate) mod scoring;
 use crate::{
     calendar,
     desk::Report,

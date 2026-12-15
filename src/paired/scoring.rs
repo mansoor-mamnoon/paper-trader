@@ -134,7 +134,7 @@ pub(crate) fn due(db: &Store, today: &str) -> Result<BTreeSet<String>> {
     Ok(symbols)
 }
 
-pub(super) fn net(
+pub(crate) fn net(
     fills: &[Fill],
     start: NaiveDate,
     end: NaiveDate,

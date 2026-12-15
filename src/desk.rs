@@ -739,6 +739,9 @@ pub fn run_with_snapshot(
     let windows = feed.windows(requests.as_ref().unwrap_or(&state));
     // Diagnostic symbols must never expand the live research universe.
     let mut extra = scoring::due(store, &day)?;
+    if measure {
+        extra.extend(crate::cadence::scoring::due(store, cutoff)?);
+    }
     if let Some(requests) = &requests {
         extra.extend(requests.pending.keys().cloned());
     }
@@ -787,6 +790,9 @@ pub fn run_with_snapshot(
     }
     quotes.extend(extra_quotes);
     scoring::score(store, &day, &quotes)?;
+    if measure {
+        crate::cadence::scoring::score(store, cutoff, &quotes)?;
+    }
     for s in extra {
         quotes.remove(&s);
     }

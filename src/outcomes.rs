@@ -233,17 +233,18 @@ pub fn evidence(db: &Store, day: &str) -> Result<Value> {
         return Ok(Value::Null);
     }
     Ok(
-        json!({"ended_before":day,"five_session_forecasts":bands,"paired_fill_returns_decimal":paired,
+        json!({"daily_vs_freezing_after_first_close":crate::cadence::scoring::summary(db,day)?,"ended_before":day,"five_session_forecasts":bands,"paired_fill_returns_decimal":paired,
         "rebalances_scored":trials["scored"],"mean_net_change_vs_hold_decimal":trials["mean_net"]}),
     )
 }
 
 pub fn summary(db: &Store) -> Result<Value> {
     let trials = changes(db, "9999-12-31")?;
+    let cadence = crate::cadence::scoring::summary(db, "9999-12-31")?;
     let paired = crate::paired::scoring::summary(db, "9999-12-31")?;
     Ok(db.db.query_row("SELECT COUNT(*),COUNT(excess),AVG(CASE WHEN target>0 THEN excess END),AVG(CASE WHEN target=0 THEN excess END),
       AVG(CASE WHEN control THEN excess END), AVG((probability-(excess>0))*(probability-(excess>0))) FROM predictions",[],|r|{
-        Ok(json!({"changes":trials,"paired":paired,"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
+        Ok(json!({"cadence":cadence,"changes":trials,"paired":paired,"recorded":r.get::<_,i64>(0)?,"scored":r.get::<_,i64>(1)?,
             "selected":r.get::<_,Option<f64>>(2)?,"skipped":r.get::<_,Option<f64>>(3)?,
             "buzz":r.get::<_,Option<f64>>(4)?,"brier":r.get::<_,Option<f64>>(5)?}))
     })?)

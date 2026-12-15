@@ -560,7 +560,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         brief
     } else {
         format!(
-            "{brief}\nPast diagnostic results {}. Paired fill results compare actual executed changes with holding and a capped price-leader rule on identical starting positions. Negative desk_vs_screen means the price rule did better after simulated costs. Windows overlap. A constant 50% probability scores 0.25 Brier. Lower is better. Scrutinize weak forecasts and avoid repeated turnover when measured rebalances lag holding. Small samples cannot prove skill.",
+            "{brief}\nPast diagnostic results {}. Paired fill results compare actual executed changes with holding and a capped price-leader rule on identical starting positions. Negative desk_vs_screen means the price rule did better after simulated costs. In the five-session cadence comparison, negative mean_daily_vs_frozen means trades after the first close lost money versus freezing the account through the fifth close. Give priority to non_overlapping windows. Rolling windows overlap. A constant 50% probability scores 0.25 Brier. Lower is better. Scrutinize weak forecasts and avoid repeated turnover when measured rebalances lag holding. Small samples cannot prove skill.",
             r.prior_results
         )
     };
