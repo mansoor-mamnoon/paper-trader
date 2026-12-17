@@ -93,6 +93,7 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         "early_reversals":reversals,
         "forward":crate::forward::summary(store)?,
         "outcomes":crate::outcomes::summary(store)?,
+        "recent_comparisons":crate::paired::scoring::recent(store)?,
         "pending": state.pending,
         "equity": store.equity_curve()?,
         "latest": latest,

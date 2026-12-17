@@ -182,3 +182,30 @@ pub(crate) fn summary(db: &Store, before: &str) -> Result<Value> {
     })?;
     Ok(Value::Array(rows.collect::<rusqlite::Result<_>>()?))
 }
+
+/// Show the individual observations behind the first-close mean. Keep
+/// incomplete rows visible. Each signal uses its own original NAV.
+pub(crate) fn recent(db: &Store) -> Result<Value> {
+    let mut stmt = db.db.prepare(
+        "SELECT s.end, s.desk, s.screen, t.body
+        FROM paired_scores s JOIN paired_trials t USING(day)
+        WHERE s.horizon=1 ORDER BY s.end DESC LIMIT 10",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<f64>>(1)?,
+            r.get::<_, Option<f64>>(2)?,
+            r.get::<_, String>(3)?,
+        ))
+    })?;
+    let mut results = vec![];
+    for row in rows {
+        let (end, agent, rule, body) = row?;
+        let trial: Trial = serde_json::from_str(&body)?;
+        results.push(json!({"close":end,"fills":trial.desk.len(),
+            "agent_usd":agent.map(|r| r*trial.basis),
+            "rule_usd":rule.map(|r| r*trial.basis)}));
+    }
+    Ok(Value::Array(results))
+}

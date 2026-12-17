@@ -366,6 +366,7 @@ mod tests {
         let missing = quotes.remove("X11").unwrap();
         scoring::score(&db, "2026-12-14", &quotes).unwrap();
         assert_eq!(scoring::summary(&db, "2026-12-15").unwrap()[0]["scored"], 0);
+        assert!(scoring::recent(&db).unwrap()[0]["agent_usd"].is_null());
         quotes.insert("X11".into(), missing);
         scoring::score(&db, "2026-12-15", &quotes).unwrap();
         let result = scoring::summary(&db, "2026-12-16").unwrap();
@@ -385,6 +386,11 @@ mod tests {
         scoring::score(&db, "2026-12-18", &quotes).unwrap();
         let five = &scoring::summary(&db, "2026-12-19").unwrap()[1];
         assert!((five["desk_vs_hold"].as_f64().unwrap() - 0.0008).abs() < 1e-10);
+        let daily = scoring::recent(&db).unwrap();
+        assert_eq!(daily.as_array().unwrap().len(), 1);
+        assert_eq!(daily[0]["close"], "2026-12-14");
+        assert_eq!(daily[0]["fills"], 2);
+        assert!((daily[0]["agent_usd"].as_f64().unwrap() - 7.80).abs() < 1e-8);
         let screen = five["screen_vs_hold"].as_f64().unwrap();
         assert!((five["desk_vs_screen"].as_f64().unwrap() - 0.0008 + screen).abs() < 1e-10);
     }
