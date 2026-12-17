@@ -46,14 +46,16 @@ After initial entry, **43 of 103** continuous monthly switches added value by mo
 
 The [archive run](https://github.com/mansoor-mamnoon/paper-trader/actions/runs/49997584070) collected 22,999 dated Item 2.02 events for 575 mapped issuers. These counts include records outside the trading window. Of 52,424 possible member-months, 46,943 had aligned histories, 46,132 had qualifying event dates and 22,668 passed the positive reaction and other filters. The primary rule filled all twelve slots every month. No continuous portfolio recorded a missing-mark loss. This does not solve selection bias from unavailable histories.
 
-The independent [Rust audit](../examples/audit_drift.rs) reads raw price files and the membership CSV, checks which filing was public for every selected stock, recomputes the two-session reaction and solves for the after-cost portfolio by bisection. It verified 1,248 stock selections across 104 entries and 2,177 daily marks. One initial dollar ended at $1.6677407087 versus $3.2579140237 for SPY. The SPY and buffered price controls agreed with the earlier study for all three panels. The audit checks the selected evidence and account path. It does not independently establish the completeness of the SEC or price data.
+The independent [Rust audit](../examples/audit_drift.rs) reads raw price files and the membership CSV, checks which filing was public for every selected stock, recomputes the two-session reaction and solves for the after-cost portfolio by bisection. It verified 1,248 stock selections across 104 entries and 2,177 daily marks. One initial dollar ended at $1.6677407087 versus $3.2579140237 for SPY. The SPY and buffered price controls agreed with the earlier study for all three panels. The audit also reproduced every monthly hold difference. It rejected a nonmember substituted into the opening basket and an annual return inflated by ten basis points. The audit checks the selected evidence and account path. It does not independently establish the completeness of the SEC or price data.
 
 ## Reproduction
 
-Use a copy of the [original price cache](RESEARCH.md). The first command downloads the current SEC history for mapped issuers. The archive workflow also accepts the `results` input. Place its extracted JSON files in `PATH/results/` to skip the download. The next two commands run offline. Historical data and identifiers can change between downloads.
+Use a fresh copy of the [original price cache](RESEARCH.md). The [frozen SEC dates](results-filings-2026-12-16.tar.gz) contain only the issuer map and filing metadata. Their SHA-256 is `e3930a4509d379ec0f894cfe35140a09551f1d9ecd73fddabe921f05b9278009`. Repeating the experiment with this archive and the original price files produced byte-identical results. Historical prices and identifiers can change between downloads.
+
+For a fresh SEC collection, replace the extraction command with `cargo run --release --locked -- filings --results --cache PATH` or use the archive workflow's `results` input and place the JSON files in `PATH/results/`.
 
 ```sh
-cargo run --release --locked -- filings --results --cache PATH
+tar -xzf docs/results-filings-2026-12-16.tar.gz -C PATH
 cargo run --release --locked --offline -- drift --cache PATH > replay.json
 cargo run --locked --offline --example audit_drift -- PATH replay.json
 ```
