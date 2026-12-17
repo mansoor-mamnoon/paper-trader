@@ -1685,6 +1685,58 @@ mod tests {
         }
     }
 
+    #[test]
+    fn backup_requires_ninety_percent_coverage_and_marks_the_source() {
+        // Fixture bars end November 12. A price-scale mismatch with the
+        // saved Wednesday snapshot disqualifies a stock for this fallback.
+        let feed = fixture();
+        let error = anyhow::anyhow!("timeout: global");
+        for valid in [449, 450] {
+            let store = Store::open(":memory:").unwrap();
+            let source = Report {
+                day: "2026-11-11".into(),
+                funnel: Funnel {
+                    listed: 6500,
+                    eligible: 500,
+                    ..Funnel::default()
+                },
+                ..Report::default()
+            };
+            let rows: Vec<_> = (0..500)
+                .map(|i| {
+                    let mut row = stock(&format!("S{i}"), "Technology", "Semiconductors", 1.);
+                    if i >= valid {
+                        row.price = 25.;
+                    }
+                    row
+                })
+                .collect();
+            store.save_universe(&source.day, &rows).unwrap();
+            store
+                .put_report(&source.day, 0., &serde_json::to_string(&source).unwrap())
+                .unwrap();
+            let mut report = Report {
+                day: "2026-11-12".into(),
+                ..Report::default()
+            };
+            let mut cache = BTreeMap::new();
+            let result = screener::recover(&store, &feed, &mut report, &mut cache, &error);
+            if valid == 449 {
+                assert!(result.unwrap_err().to_string().contains("449/500"));
+                assert!(cache.is_empty() && report.listing_source_day.is_none());
+            } else {
+                let fresh = result.unwrap();
+                assert_eq!(fresh.len(), 450);
+                assert!(fresh.iter().all(|l| l.price == 52. && l.volume == 3e6));
+                assert_eq!(report.listing_source_day, Some(source.day.parse().unwrap()));
+                assert!(report.problems[0].contains("450/500"));
+                assert_eq!(cache.len(), 500);
+            }
+            assert_eq!(store.universe(&source.day).unwrap(), rows);
+            assert!(store.universe(&report.day).unwrap().is_empty());
+        }
+    }
+
     fn fixture() -> Fixture {
         let mut listings = vec![
             stock("CHIPA", "Technology", "Semiconductors", 8.0),
