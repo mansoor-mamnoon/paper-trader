@@ -12,6 +12,11 @@ use serde_json::json;
 #[derive(Parser)]
 #[command(version, about)]
 enum Cli {
+    /// Test monthly stock selection by market reaction to 8-K results filings
+    Drift {
+        #[arg(long)]
+        cache: String,
+    },
     /// Compare large cash-generating businesses against sales and quality ranks
     CashLeaders {
         /// Apply the same stress tests to the previously reported sales ranking
@@ -168,6 +173,11 @@ enum Cli {
 
 fn main() -> Result<()> {
     match Cli::parse() {
+        Cli::Drift { cache } => {
+            let study = paper_trader::study::drift::run(std::path::Path::new(&cache))?;
+            println!("{}", serde_json::to_string_pretty(&study)?);
+            Ok(())
+        }
         Cli::CashLeaders {
             cache,
             sales_control,
