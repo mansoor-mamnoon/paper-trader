@@ -55,6 +55,37 @@ pub struct Turnover {
 }
 
 impl Plan {
+    /// Older all-hold ballots could generate sales solely from rounding.
+    /// Use only the ballot, even if the next open gaps. Require proof that
+    /// each limit holds including the full half-bp rounding uncertainty.
+    pub fn rounding_only(&self) -> bool {
+        if self.balanced_weights || self.cash_bps != 0 {
+            return false;
+        }
+        let mut sectors = BTreeMap::new();
+        let (mut held, mut target) = (0u64, 0u64);
+        for t in &self.targets {
+            if t.current_bps >= NAME
+                || t.choice.desired_bps != t.current_bps
+                || t.target_bps > t.current_bps
+                || !matches!(t.action.as_str(), "TRIM" | "HOLD" | "SKIP")
+                || !t.choice.replaces.is_empty()
+            {
+                return false;
+            }
+            let upper = sectors.entry(&t.sector).or_insert(0u64);
+            *upper += u64::from(2 * t.current_bps + 1);
+            if *upper > u64::from(2 * SECTOR) {
+                return false;
+            }
+            held += u64::from(t.current_bps);
+            target += u64::from(t.target_bps);
+        }
+        target == u64::from(TOTAL)
+            && held > target
+            && 2 * (held - target) <= self.targets.len() as u64
+    }
+
     pub fn turnover(&self) -> Turnover {
         let mut allowed = BTreeMap::<&str, u32>::new();
         let (mut purchases, mut sales, mut held) = (0, 0, 0);
@@ -299,6 +330,27 @@ mod tests {
             &sectors.keys().cloned().collect(),
         )
     }
+    #[test]
+    fn legacy_exception_requires_a_pure_hold_and_unambiguous_limits() {
+        let mut p = plan(10, 5);
+        p.balanced_weights = false;
+        for t in &mut p.targets {
+            t.current_bps = t.target_bps;
+            t.action = "HOLD".into();
+        }
+        p.targets[0].current_bps += 1;
+        p.targets[0].choice.desired_bps += 1;
+        p.targets[0].action = "TRIM".into();
+        assert!(p.rounding_only());
+        p.targets[0].choice.desired_bps -= 1;
+        assert!(!p.rounding_only());
+        p.targets[0].choice.desired_bps += 1;
+        p.targets[1].sector = p.targets[0].sector.clone();
+        assert!(!p.rounding_only());
+        p.targets[0].current_bps = NAME + 1;
+        assert!(!p.rounding_only());
+    }
+
     #[test]
     fn rounding_never_trims_an_unchanged_funded_book() {
         let mut state = State {

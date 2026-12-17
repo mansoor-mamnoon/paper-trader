@@ -183,10 +183,11 @@ pub fn preview(state: &State, report: &Report) -> Result<Value> {
     );
     execution::execute(&db, &mut next, &prices, at)?;
     let fills = db.fills(db.fill_count()?)?;
-    let traded: f64 = fills
+    let traded = fills
         .iter()
         .map(|f| f.quantity * prices[&f.symbol].buy.unwrap())
-        .sum();
+        .sum::<f64>()
+        .abs();
     ensure!(
         next.pending.is_empty()
             && next.cash >= -1e-8
@@ -200,13 +201,12 @@ pub fn preview(state: &State, report: &Report) -> Result<Value> {
             .get(s)
             .is_some_and(|order| order.side == "BUY")
     });
-    let rotation = crate::committee::rotation::compare(
-        report.research.plan.as_ref().unwrap(),
-        &report.research,
-        |s| restrictions.contains_key(s),
-    );
+    let plan = report.research.plan.as_ref().unwrap();
+    let rotation = crate::committee::rotation::compare(plan, &report.research, |s| {
+        restrictions.contains_key(s)
+    });
     Ok(
-        json!({"day":day,"rotation":rotation,"execution_restrictions":restrictions,"price_control":crate::paired::preview(state, report, &prices, at,&fills,gross-next.equity())?,"target_turnover":report.research.plan.as_ref().unwrap().turnover(),"gross_before":gross,"nav_after":next.equity(),"traded":traded,"turnover":traded/gross,
+        json!({"day":day,"rounding_only": plan.rounding_only(),"rotation":rotation,"execution_restrictions":restrictions,"price_control":crate::paired::preview(state, report, &prices, at,&fills,gross-next.equity())?,"target_turnover":(!plan.rounding_only()).then(|| plan.turnover()),"gross_before":gross,"nav_after":next.equity(),"traded":traded,"turnover":traded/gross,
         "cost":gross-next.equity(),"cash":next.cash,"positions":next.positions.len(),"orders":state.pending.len(),
         "fills":fills.len(),"invested":1.-next.cash/next.equity(),"events":db.events(state.pending.len())?}),
     )
