@@ -115,6 +115,15 @@
       <div class="card"><h2>The agents</h2><div class="scroll" id="agents" style="margin-top:10px"></div></div>
       <div class="card"><h2>Rules no model can change</h2><ul class="list small" id="rules" style="margin-top:6px"></ul></div>
     </div>
+    <section class="card" id="friday-replay">
+      <div class="head"><h2>What drove Monday’s result?</h2><span class="label">December 14, 2026 · paper fills</span></div>
+      <p class="small">The agents beat holding by <b>$21.39</b>. Selling Take-Two before it fell contributed <b>$22.07</b>. The other nine trades together cost $0.68 versus holding. The price rule also sold Take-Two, leaving the agents just $2.79 ahead of that rule.</p>
+      <div class="scroll"><table><thead><tr><th>Decision</th><th class="num">Close</th><th class="num">Vs hold</th></tr></thead>
+      <tbody><tr><td>Hold Friday’s stocks</td><td class="num">$931.10</td><td class="num">$0.00</td></tr>
+      <tr><td>Price rule</td><td class="num">$949.70</td><td class="num">+$18.60</td></tr>
+      <tr><td>Original agents</td><td class="num">$952.49</td><td class="num">+$21.39</td></tr></tbody></table></div>
+      <p class="small muted">All three finished below Friday’s $956.26 starting value. A later replay exposed a bug that let vetoed purchases block other candidates. Rust now reviews every eligible increase before dividing available cash among approvals. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/SCREEN-2026-12-11.md#how-much-did-the-agents-add">Compare the replays and each trade’s contribution</a></p>
+    </section>
     <section class="card">
       <div class="head"><h2>Did the stock screen beat SPY?</h2><span class="label">Monthly simulation · annualized returns</span></div>
       <p class="small">The screen trailed SPY over the full test and lost more in its worst drawdown. It led in 41 of 93 overlapping one-year periods. These returns measure a mechanical stock selection rule. The agent portfolio has a separate record.</p>

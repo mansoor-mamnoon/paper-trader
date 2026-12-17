@@ -28,4 +28,6 @@ The price rule and holding values are reconstructed by subtracting the respectiv
 
 The five purchases contributed **−$3.75** by the close, measured as quantity times Monday's closing mark minus execution price for each purchase. Sales contributed the remaining **+$25.14** against holding. The positive relative result came from reducing existing positions. It gives little evidence for the new stock picks. This is one observation. The five-session window for Friday's decision ends on December 18.
 
+A [trade-by-trade reconstruction](SCREEN-2026-12-11.md#how-much-did-the-agents-add) attributed $22.07 of each portfolio’s advantage to the same TTWO sale. That one trade explains more than the agents’ entire gain relative to holding. Removing its contribution leaves −$0.68 for the agents and −$3.47 for the price rule. This comparison leaves the other trade sizes unchanged.
+
 The database stores the comparison inputs in `paired_trials` and the two horizons in `paired_scores`. An absent execution bar leaves the pair unscored. Missing closing observations are retried for 30 days. Portfolio roles see only pairs that had both matured and been scored before the decision date.

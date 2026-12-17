@@ -42,7 +42,9 @@ The [ledger before the screen](https://github.com/mansoor-mamnoon/paper-trader/t
 
 The [December 16 audit](docs/CADENCE.md#december-16-audit) found a loss of **0.70% versus 1.30% for SPY** since the December 11 close. The 0.59 percentage point lead uses unrounded results from only three sessions. The [matched execution comparison](docs/PAIRED.md) shows that Monday's trades beat holding by $21.39. Tuesday and Wednesday trailed holding by $7.12 and $0.36. The first [five-session comparison](docs/CADENCE.md) needs the December 18 close.
 
-The same audit found an early GILD dividend credit on too few shares and a TGT sale created by rounding. The historical ledger keeps the dividend error. The simulator will expire the rounding-only order. New ballots round the whole portfolio together. Two [separate GILD reviews](docs/CADENCE.md#isolated-review) gave opposite answers with faulty arithmetic. Rust now checks explicitly labeled trading cost rates and retries explanations cut off at their character limit.
+[Reconstructing the December 14 fills](docs/SCREEN-2026-12-11.md#how-much-did-the-agents-add) showed that selling TTWO contributed $22.07 of Monday’s $21.39 advantage over holding. The other nine trades together lost $0.68. The mechanical price rule also sold TTWO. The agents beat it by $2.79. A later replay exposed a cash allocation error. Rust now reviews every eligible increase before dividing funds among approvals.
+
+The December 16 audit also found an early GILD dividend credit on too few shares and a TGT sale created by rounding. The historical ledger keeps the dividend error. The simulator will expire the rounding-only order. New ballots round the whole portfolio together. Two [separate GILD reviews](docs/CADENCE.md#isolated-review) gave opposite answers with faulty arithmetic. Rust now checks explicitly labeled trading cost rates and retries explanations cut off at their character limit.
 
 ## How the desk works
 
