@@ -62,6 +62,80 @@ pub(crate) fn compare(
     })
 }
 
+/// After purchase vetoes and allocation, a sale justified solely by a
+/// better opportunity needs a surviving alternative for the whole cut.
+/// Named pairs have a separate two-leg check. Keep risk exits independent.
+pub(super) fn unsupported(
+    plan: &Plan,
+    r: &Research,
+    rotations: &BTreeSet<String>,
+    excluded: impl Fn(&str) -> bool,
+) -> BTreeMap<String, String> {
+    let mut blocked = BTreeMap::new();
+    if rotations.is_empty() {
+        return blocked;
+    }
+    let mix = compare(plan, r, &excluded);
+    let mut left = mix.as_ref().map_or(0, |m| m.purchase_bps);
+    let mut sales = plan
+        .targets
+        .iter()
+        .filter(|t| {
+            rotations.contains(&t.choice.symbol)
+                && (t.action == "EXIT" || t.target_bps < t.current_bps.min(portfolio::NAME))
+        })
+        .collect::<Vec<_>>();
+    // Give available purchases to the largest net advantage first.
+    sales.sort_by_key(|t| {
+        (
+            r.forecasts
+                .get(&t.choice.symbol)
+                .map_or(i32::MAX, |f| f.excess_bps),
+            &t.choice.symbol,
+        )
+    });
+    for t in sales {
+        let symbol = &t.choice.symbol;
+        if let Some(buy) = plan
+            .targets
+            .iter()
+            .find(|b| &b.choice.replaces == symbol && b.target_bps > b.current_bps)
+        {
+            if excluded(&buy.choice.symbol)
+                || !super::switch_supported(r, &buy.choice.symbol, symbol)
+            {
+                blocked.insert(
+                    symbol.clone(),
+                    "Named opportunity is restricted or does not cover costs.".into(),
+                );
+            }
+            continue;
+        }
+        let cut = t
+            .current_bps
+            .min(portfolio::NAME)
+            .saturating_sub(t.target_bps);
+        let advantage = mix.as_ref().and_then(|m| m.net_advantage_bps.get(symbol));
+        if !advantage.is_some_and(|v| *v > 0.) {
+            blocked.insert(
+                symbol.clone(),
+                "Surviving purchases have no verified positive forecast advantage after costs."
+                    .into(),
+            );
+        } else if cut > left {
+            blocked.insert(
+                symbol.clone(),
+                format!(
+                    "Opportunity requires {cut} bp but only {left} bp of reviewed increases remain."
+                ),
+            );
+        } else {
+            left -= cut;
+        }
+    }
+    blocked
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +181,30 @@ mod tests {
         let result = compare(&plan, &r, |_| false).unwrap();
         assert_eq!(result.purchase_bps, 400);
         assert_eq!(result.net_advantage_bps, [("CUT".into(), -25.)].into());
+        let flags = BTreeSet::from(["CUT".to_owned(), "EXIT".to_owned()]);
+        // The named pair qualifies independently. The mix loses 25 bp.
+        let failures = unsupported(&plan, &r, &flags, |_| false);
+        assert_eq!(failures.len(), 1);
+        assert!(failures.contains_key("CUT"));
+        assert!(unsupported(&plan, &r, &flags, |s| s == "C").contains_key("EXIT"));
+        assert!(unsupported(&plan, &r, &BTreeSet::new(), |_| true).is_empty());
+        r.forecasts.get_mut("CUT").unwrap().excess_bps = 20;
+        assert!(unsupported(&plan, &r, &flags, |_| false).is_empty());
+        // Excluding B leaves only 100 bp to justify a 300 bp reduction.
+        assert!(unsupported(&plan, &r, &flags, |s| s == "B")["CUT"].contains("only 100"));
+        let mut another = plan.targets[4].clone();
+        another.choice.symbol = "OTHER".into();
+        let mut weaker = r.forecasts["CUT"].clone();
+        weaker.excess_bps = 10;
+        r.forecasts.insert("OTHER".into(), weaker);
+        let mut more = flags.clone();
+        more.insert("OTHER".into());
+        plan.targets.push(another);
+        let limited = unsupported(&plan, &r, &more, |_| false);
+        assert!(limited.contains_key("CUT"));
+        assert!(!limited.contains_key("OTHER"));
+        plan.targets.pop();
+        r.forecasts.get_mut("CUT").unwrap().excess_bps = 120;
         r.forecasts.remove("B");
         assert!(compare(&plan, &r, |_| false).is_none());
         let result = compare(&plan, &r, |s| s == "B").unwrap();

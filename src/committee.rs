@@ -426,7 +426,7 @@ fn review_book(plan: &Plan) -> Result<String> {
 }
 
 const BUY_CHECK: &str = "Evaluate each PURCHASE using its stated sleeve. Quality rests on durable earnings, cash generation, valuation and material business risks. Momentum rests on lagged relative strength, trend, diversification and downside. Neither requires fresh news. A priced-in story invalidates an event rationale only. For events require credible fresh incremental evidence. Reject an increase on specific material adverse evidence, unsupportable valuation, excessive risk or weak evidence for its own sleeve. Missing news, low attention or ordinary volume alone cannot disprove a quality or momentum thesis. Never infer institutional flow from volume. Compare expected remaining upside against cost and downside. Forecasts are uncalibrated.";
-const SELL_CHECK: &str = "Evaluate only REDUCTIONS in existing shares. Approve selling when adverse evidence, a broken thesis, opportunity cost or concentration warrants reducing exposure. Reject a reduction only when there is an affirmative, evidence-backed reason to keep more of the existing holding. Weak evidence for buying or bad news is not a reason to keep a position. Mandatory exposure cuts always apply.";
+const SELL_CHECK: &str = "Evaluate only REDUCTIONS. Give each sale one independent basis. Use risk for a specific exposure or downside reason that justifies holding the proceeds as idle cash. Use thesis for new adverse evidence that weakens the original investment case even if nothing else can be bought. Identify that evidence. A rejected new purchase, a priced-in headline or a lower forecast alone does not break the existing thesis. Use rotation if a better investment is needed to justify selling. Rust checks that the approved purchases still cover costs after vetoes. If no affirmative case for selling remains, set approve=false and basis=hold. Mandatory exposure cuts always apply.";
 
 /// Require a distinct verdict per proposed change. Separate the directions so
 /// an objection to buying cannot be applied to a reduction in the same prompt.
@@ -437,7 +437,8 @@ fn review_changes(
     research: &Research,
     plan: &Plan,
     blocks: &mut BTreeMap<String, String>,
-) -> Result<String> {
+) -> Result<(String, BTreeSet<String>)> {
+    let mut rotations = BTreeSet::new();
     let book = format!(
         "{}\nTarget trading at fixed marks {}. Estimated cost is in basis points of total account equity. Check if the additional sales and their replacements justify both sides of trading costs. Unpaired sales compared with the mix of purchase increases {}. net_advantage_bps compares five-session forecasts per dollar switched after both costs. If zero or negative, require a specific risk or thesis reason to approve that reduction. Mandatory limits still apply. These estimates are uncalibrated.",
         review_book(plan)?,
@@ -464,9 +465,12 @@ fn review_changes(
                 continue;
             }
             trades.push(json!({"symbol":s,"action":t.action,"from_bps":t.current_bps,"to_bps":t.target_bps,"sleeve":t.choice.sleeve}));
-            fields[s] = schema(
-                &json!({"approve":{"type":"boolean"},"reason":{"type":"string","minLength":1,"maxLength":420}}),
-            );
+            let mut verdict = json!({"approve":{"type":"boolean"},"reason":{"type":"string","minLength":1,"maxLength":420}});
+            if !buy {
+                verdict["basis"] =
+                    json!({"type":"string","enum":["risk","thesis","rotation","hold"]});
+            }
+            fields[s] = schema(&verdict);
         }
         if trades.is_empty() {
             continue;
@@ -487,10 +491,16 @@ fn review_changes(
             let reason = v["reason"].as_str().unwrap().trim();
             ensure!(!reason.is_empty(), "unexplained verdict on {s}");
             reviewed += 1;
-            if v["approve"] == false {
+            if v["approve"] == false || (!buy && v["basis"] == "hold") {
                 blocks.insert(s.clone(), reason.into());
-            } else {
+            } else if buy {
                 notes.push(format!("{s} · {reason}"));
+            } else {
+                let basis = v["basis"].as_str().unwrap();
+                if basis == "rotation" {
+                    rotations.insert(s.clone());
+                }
+                notes.push(format!("{s} · {basis} · {reason}"));
             }
         }
     }
@@ -508,10 +518,11 @@ fn review_changes(
     if notes.is_empty() {
         notes.push("All proposed discretionary changes were vetoed.".into());
     }
-    Ok(notes.join(" "))
+    Ok((notes.join(" "), rotations))
 }
 
 pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) -> Result<()> {
+    let restricted = crate::deals::restrictions(report);
     let day = &report.day;
     let r = &mut report.research;
     ensure!(!r.forecasts.is_empty(), "no forecasts available");
@@ -600,17 +611,29 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         }
         let proposal = reconcile(state, r, &choices, &sectors, &permitted, &blocks, None);
         let earlier = blocks.len();
-        let review_summary = review_changes(brain, &yields, &brief, r, &proposal, &mut blocks)?;
+        let (review_summary, rotations) =
+            review_changes(brain, &yields, &brief, r, &proposal, &mut blocks)?;
+        // Blocking a sale can shrink other buys, changing the economics
+        // of the remaining rotations. Recompute until no new veto appears.
+        let mut plan = loop {
+            let candidate = reconcile(
+                state,
+                r,
+                &choices,
+                &sectors,
+                &permitted,
+                &blocks,
+                Some(&proposal),
+            );
+            let before = blocks.len();
+            blocks.extend(rotation::unsupported(&candidate, r, &rotations, |s| {
+                restricted.contains_key(s)
+            }));
+            if blocks.len() == before {
+                break candidate;
+            }
+        };
         let vetoed = blocks.len() > earlier;
-        let mut plan = reconcile(
-            state,
-            r,
-            &choices,
-            &sectors,
-            &permitted,
-            &blocks,
-            Some(&proposal),
-        );
         let retry = attempt == 0
             && (!rejected.is_empty()
                 || !omitted.is_empty()
@@ -1007,6 +1030,77 @@ mod tests {
     }
 
     #[test]
+    fn vetoed_purchase_only_cancels_the_discretionary_rotation() {
+        for (basis, expected) in [("rotation", 1500), ("risk", 1000), ("thesis", 1000)] {
+            let mut state = State {
+                cash: 840.,
+                ..State::default()
+            };
+            state.positions.insert(
+                "OLD".into(),
+                Position {
+                    symbol: "OLD".into(),
+                    market_value: 160.,
+                    quantity: 1.,
+                    ..Default::default()
+                },
+            );
+            let mut report = Report {
+                day: "2026-12-11".into(),
+                ..Default::default()
+            };
+            for (symbol, excess) in [("OLD", -100), ("NEW", 120)] {
+                report.cards.push(Card {
+                    symbol: symbol.into(),
+                    sector: "software".into(),
+                    facts: Facts {
+                        session_dates: vec![report.day.clone()],
+                        price: 20.,
+                        change_5d: Some(1.),
+                        change_20d: Some(2.),
+                        ..Default::default()
+                    },
+                    rebuttal: Some(Rebuttal::default()),
+                    ..Default::default()
+                });
+                report.research.forecasts.insert(
+                    symbol.into(),
+                    Forecast {
+                        beat_spy_pct: 55,
+                        excess_bps: excess,
+                        downside_bps: 300,
+                        quality: false,
+                        thesis: "test".into(),
+                        invalidation: "test".into(),
+                    },
+                );
+            }
+            let model = Scripted::new(move |role, subject, _, _| {
+                Ok(match (role, subject) {
+                    (Agent::Manager, "portfolio") => json!({"choices":[
+                    {"symbol":"OLD","sleeve":"retained","desired_bps":1000,"replaces":"","reason":"reduce exposure"},
+                    {"symbol":"NEW","sleeve":"momentum","desired_bps":600,"replaces":"","reason":"trend"}]}),
+                    (Agent::Reviewer, "reductions") => {
+                        json!({"OLD":{"approve":true,"basis":basis,"reason":"reviewed sale"}})
+                    }
+                    (Agent::Reviewer, "purchases") => {
+                        json!({"NEW":{"approve":false,"reason":"risk"}})
+                    }
+                    (Agent::Reviewer, "holds") => json!({"reason":"hold"}),
+                    _ => panic!("unexpected request {subject}"),
+                })
+            });
+            vote(&model, &mut state, &mut report).unwrap();
+            assert_eq!(state.pending.len(), 1);
+            assert_eq!(state.pending["OLD"].target_bps, Some(expected));
+            assert_eq!(
+                report.research.plan.unwrap().blocks.contains_key("OLD"),
+                basis == "rotation"
+            );
+        }
+    }
+
+    #[test]
     fn blocked_sales_and_omissions_cannot_fund_other_trades() {
         let mut state = State {
             cash: 750.,
@@ -1077,7 +1171,9 @@ mod tests {
                 assert!(schema["properties"].get("OMITTED").is_none());
                 if subject == "reductions" {
                     assert_eq!(schema["required"], json!(["OLD"]));
-                    Ok(json!({"OLD":{"approve":false,"reason":"Sale based on stale news"}}))
+                    Ok(
+                        json!({"OLD":{"approve":false,"basis":"hold","reason":"Sale based on stale news"}}),
+                    )
                 } else {
                     assert_eq!(subject, "purchases");
                     assert_eq!(schema["required"], json!(["PFG"]));
@@ -1298,7 +1394,9 @@ mod tests {
                             && user.contains("estimated_cost_bps")
                     );
                     match symbol {
-                        "reductions" => json!({"OLD":{"approve":true,"reason":"Exit justified"}}),
+                        "reductions" => {
+                            json!({"OLD":{"approve":true,"basis":"rotation","reason":"Exit justified"}})
+                        }
                         "purchases" => {
                             json!({"NEW":{"approve":true,"reason":"Replacement justified"}})
                         }
