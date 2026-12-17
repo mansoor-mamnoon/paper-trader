@@ -270,6 +270,14 @@ mod tests {
             assert_eq!(state.cash, 0.03);
             assert!((state.dividends.value() - 0.74046).abs() < 1e-8);
             let nav = state.equity();
+            let plan = crate::portfolio::allocate(
+                &state,
+                vec![],
+                &BTreeMap::new(),
+                &std::collections::BTreeSet::new(),
+            );
+            assert_eq!(plan.due_bps, 9610);
+            assert_eq!(plan.free_cash_bps(), 390);
             db.save(&state).unwrap();
             state = db.load().unwrap();
             for n in [17, 29, 30, 31] {

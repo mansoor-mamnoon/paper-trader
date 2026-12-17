@@ -119,7 +119,10 @@ pub fn check_targets(state: &State, r: &Report) -> Result<()> {
         "unexpected extra orders"
     );
     ensure!(
-        funded <= MAX_NAMES && invested + plan.cash_bps == TOTAL,
+        funded <= MAX_NAMES
+            && invested + plan.cash_bps == TOTAL
+            && plan.due_bps == crate::portfolio::due_bps(state)
+            && plan.cash_bps >= plan.due_bps,
         "invalid target totals"
     );
     ensure!(

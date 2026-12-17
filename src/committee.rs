@@ -547,11 +547,12 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
         &json!({"choices":{"type":"array","minItems":1,"maxItems":symbols.len().min(30),"items":choice}}),
     );
     let brief = format!(
-        "Date {day}. If reversing a recent_fill before its forecast ends, explain the new evidence, risk or net opportunity that warrants the change. A new forecast alone is insufficient. Prior costs are sunk. Apply required cap cuts regardless. Unresolved transaction notices restrict exposure. A filing alone does not confirm a payout or justify a sale. Check the issuer role. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, cash {:.2}. Estimated round trip {} bp. Focus {}. Evidence {}",
+        "Date {day}. If reversing a recent_fill before its forecast ends, explain the new evidence, risk or net opportunity that warrants the change. A new forecast alone is insufficient. Prior costs are sunk. Apply required cap cuts regardless. Unresolved transaction notices restrict exposure. A filing alone does not confirm a payout or justify a sale. Check the issuer role. Lagged strength shortlist {:?}. Retained leaders {:?}. Market signal returns and volatility are decimals. The valuation fields are fiscal-year percentages. Ignore and never cite dividend yield, free cash flow yield or trailing twelve-month figures from model text. These metrics are unavailable. Equity {:.2} USD, spendable cash {:.2}. There are {} bp reserved for unpaid dividends. Leave at least this much outside stocks. Estimated round trip {} bp. Focus {}. Evidence {}",
         r.screen.leaders,
         r.screen.retained,
         state.equity(),
         state.cash,
+        portfolio::due_bps(state),
         round_trip_bps(),
         report.focus.thesis,
         serde_json::to_string(&dossiers)?
@@ -614,7 +615,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
             && (!rejected.is_empty()
                 || !omitted.is_empty()
                 || vetoed
-                || plan.cash_bps >= 10
+                || plan.free_cash_bps() >= 10
                 || requested > portfolio::TOTAL
                 || plan
                     .targets
@@ -692,7 +693,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan, equity: f64)
         });
         let max = sector_room
             .min(NAME - current)
-            .min(plan.cash_bps)
+            .min(plan.free_cash_bps())
             .min(report.research.screen.ceiling(s).saturating_sub(current));
         if sleeves.is_empty() || max == 0 {
             continue;
@@ -714,7 +715,8 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan, equity: f64)
     let describe = |book: String| {
         format!(
             "Date {}. For a repurchase after a recent sale explain what changed and why the opportunity covers costs. Use only supplied fiscal-year ratios. Ignore unsupported claims of dividend yields, free cash flow or trailing twelve-month results. Unallocated {} bp. Available new slots {slots}. Reviewed book {book}. Eligible files {files}",
-            report.day, plan.cash_bps
+            report.day,
+            plan.free_cash_bps()
         )
     };
     let brief = describe(serde_json::to_string(&plan)?);
@@ -728,7 +730,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan, equity: f64)
         crate::remote::conforms(&answer, &ballot),
         "invalid cash ballot"
     );
-    let mut left = plan.cash_bps;
+    let mut left = plan.free_cash_bps();
     let mut proposed = vec![];
     let mut checks = json!({});
     for (s, c) in candidates {
@@ -817,7 +819,7 @@ pub(crate) fn complete(
     report: &mut Report,
     mut plan: Plan,
 ) -> Result<()> {
-    if plan.cash_bps >= 10 {
+    if plan.free_cash_bps() >= 10 {
         ensure!(!plan.cash_reviewed, "cash has already been reviewed");
         review_cash(brain, report, &mut plan, state.equity())?;
         plan.cash_reviewed = true;
@@ -874,10 +876,11 @@ pub(crate) fn complete(
         );
     }
     report.note = format!(
-        "{} funded stocks · {} bp invested · {} bp cash · {} orders after review.",
+        "{} funded stocks · {} bp invested · {} bp cash · {} bp dividends due · {} orders after review.",
         plan.targets.iter().filter(|t| t.target_bps > 0).count(),
         portfolio::TOTAL - plan.cash_bps,
-        plan.cash_bps,
+        plan.free_cash_bps(),
+        plan.due_bps,
         state.pending.len()
     );
     r.plan = Some(plan);

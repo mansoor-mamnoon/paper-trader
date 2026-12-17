@@ -88,7 +88,7 @@ pub(crate) fn design(state: &State, report: &Report) -> Option<Control> {
         }
     }
     // Equal increments give deterministic ties and recycle cap-bound capacity.
-    let mut remaining = TOTAL;
+    let mut remaining = TOTAL - portfolio::due_bps(state);
     let mut used = BTreeMap::new();
     while remaining > 0 {
         let before = remaining;

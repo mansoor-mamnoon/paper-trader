@@ -336,7 +336,7 @@ pub fn revote(store: &Store, brain: &dyn Brain, day: &str, cash_only: bool) -> R
                 .research
                 .plan
                 .as_ref()
-                .is_some_and(|p| p.cash_bps >= 10 && !p.cash_reviewed)
+                .is_some_and(|p| p.free_cash_bps() >= 10 && !p.cash_reviewed)
                 && prior.iter().all(|c| c.subject != "cash"),
             "no unreviewed residual cash"
         );

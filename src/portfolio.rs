@@ -34,7 +34,9 @@ pub struct Plan {
     pub targets: Vec<Target>,
     /// Older ballots rounded every holding separately.
     pub balanced_weights: bool,
+    /// Total outside stocks, including unspendable dividend entitlements.
     pub cash_bps: u32,
+    pub due_bps: u32,
     pub constraints: Vec<String>,
     pub review: String,
     pub requested_bps: Option<u32>,
@@ -54,7 +56,19 @@ pub struct Turnover {
     pub estimated_cost_bps: f64,
 }
 
+pub fn due_bps(state: &State) -> u32 {
+    let equity = state.equity();
+    if equity <= 0. {
+        return 0;
+    }
+    ((state.dividends.value() / equity * f64::from(TOTAL)).floor() as u32).min(TOTAL)
+}
+
 impl Plan {
+    pub fn free_cash_bps(&self) -> u32 {
+        self.cash_bps.saturating_sub(self.due_bps)
+    }
+
     /// Older all-hold ballots could generate sales solely from rounding.
     /// Use only the ballot, even if the next open gaps. Require proof that
     /// each limit holds including the full half-bp rounding uncertainty.
@@ -194,6 +208,7 @@ pub fn allocate(
     let mut plan = Plan {
         cash_bps: TOTAL,
         balanced_weights: true,
+        due_bps: due_bps(state),
         ..Plan::default()
     };
     let mut groups = BTreeMap::<String, Vec<usize>>::new();
@@ -253,7 +268,12 @@ pub fn allocate(
             SECTOR - indices.iter().map(|&i| keep[i]).sum::<u32>(),
         );
     }
-    cap(&mut increases, &all, TOTAL - keep.iter().sum::<u32>());
+    cap(
+        &mut increases,
+        &all,
+        plan.free_cash_bps()
+            .saturating_sub(keep.iter().sum::<u32>()),
+    );
     for (i, t) in plan.targets.iter_mut().enumerate() {
         t.target_bps = keep[i] + increases[i];
         plan.cash_bps -= t.target_bps;
