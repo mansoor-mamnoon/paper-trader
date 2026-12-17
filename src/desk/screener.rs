@@ -61,13 +61,20 @@ fn reprice(
             .all(|v| v.is_finite() && *v > 0.)
         || q.actions
             .iter()
-            .any(|a| a.kind == "splits" && date(a.date) > source && date(a.date) <= day)
+            .any(|a| a.kind == "splits" && date(a.date) >= source && date(a.date) <= day)
     {
         return None;
     }
-    // Reject price-scale mismatches, including unreported splits.
-    let reference = q.bars.iter().rev().find(|b| date(b.at) == source)?;
-    if (reference.close / l.price - 1.).abs() > 0.02 {
+    // Nasdaq can still show the preceding close when the snapshot is
+    // taken. Only the share-count estimate uses this historical price.
+    let matches = |d| {
+        q.bars
+            .iter()
+            .rev()
+            .find(|b| date(b.at) == d)
+            .is_some_and(|b| (b.close / l.price - 1.).abs() <= 0.005)
+    };
+    if !matches(source) && !matches(previous(source)) {
         return None;
     }
     Some(Listing {
@@ -177,6 +184,37 @@ mod tests {
             denominator: Some(1.),
         });
         assert!(price(&q).is_none());
+    }
+
+    #[test]
+    fn lagged_screener_price_does_not_erase_a_large_one_day_move() {
+        let day = "2026-12-17".parse().unwrap();
+        let source = previous(day);
+        let l = Listing {
+            price: 57.01,
+            market_cap: 11_402_000_000.,
+            ..Listing::default()
+        };
+        let bar = |d, close| Bar {
+            at: timestamp(d, 30) as f64,
+            close,
+            volume: 1e6,
+            ..Bar::default()
+        };
+        let mut q = Quote {
+            instrument_type: Some("EQUITY".into()),
+            bars: vec![
+                bar(previous(source), 57.02),
+                bar(source, 53.79),
+                bar(day, 55.),
+            ],
+            actions: vec![],
+        };
+        let row = reprice(&l, &q, source, day, source).unwrap();
+        assert_eq!(row.price, 55.);
+        assert!((row.change - 100. * (55. / 53.79 - 1.)).abs() < 1e-8);
+        q.bars[0].at = timestamp(previous(previous(source)), 30) as f64;
+        assert!(reprice(&l, &q, source, day, source).is_none());
     }
 
     #[test]
