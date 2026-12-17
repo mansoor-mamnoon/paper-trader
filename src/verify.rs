@@ -166,6 +166,7 @@ pub fn preview(state: &State, report: &Report) -> Result<Value> {
         return Ok(Value::Null);
     }
     let gross = state.cash
+        + state.dividends.value()
         + state
             .positions
             .iter()
@@ -208,7 +209,7 @@ pub fn preview(state: &State, report: &Report) -> Result<Value> {
     Ok(
         json!({"day":day,"rounding_only": plan.rounding_only(),"rotation":rotation,"execution_restrictions":restrictions,"price_control":crate::paired::preview(state, report, &prices, at,&fills,gross-next.equity())?,"target_turnover":(!plan.rounding_only()).then(|| plan.turnover()),"gross_before":gross,"nav_after":next.equity(),"traded":traded,"turnover":traded/gross,
         "cost":gross-next.equity(),"cash":next.cash,"positions":next.positions.len(),"orders":state.pending.len(),
-        "fills":fills.len(),"invested":1.-next.cash/next.equity(),"events":db.events(state.pending.len())?}),
+        "fills":fills.len(),"invested":1.-(next.cash+next.dividends.value())/next.equity(),"events":db.events(state.pending.len())?}),
     )
 }
 
@@ -261,7 +262,7 @@ pub(crate) fn cap_only(state: &State, r: &Report, symbol: &str) -> Result<Value>
     let sim = if copy.pending.is_empty() {
         check_targets(&copy, &alternative)?;
         ensure!(copy.equity() > 0., "missing account value");
-        json!({"fills":0,"traded":0.,"cost":0.,"cash":copy.cash,"invested":1.-copy.cash/copy.equity()})
+        json!({"fills":0,"traded":0.,"cost":0.,"cash":copy.cash,"invested":1.-(copy.cash+copy.dividends.value())/copy.equity()})
     } else {
         preview(&copy, &alternative)?
     };
@@ -430,6 +431,8 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
         ensure!(
             state.positions == old.positions
                 && state.cash == old.cash
+                && state.dividends == old.dividends
+                && state.corporate_actions == old.corporate_actions
                 && state.fees == old.fees
                 && state.realized_pnl == old.realized_pnl
                 && state.last_at == old.last_at

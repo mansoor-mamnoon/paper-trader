@@ -16,6 +16,7 @@ pub mod committee;
 pub mod config;
 pub mod deals;
 pub mod desk;
+pub mod dividends;
 pub mod execution;
 pub mod filings;
 pub mod forward;

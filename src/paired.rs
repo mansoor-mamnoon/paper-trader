@@ -39,7 +39,7 @@ pub(crate) fn design(state: &State, report: &Report) -> Option<Control> {
         .collect::<BTreeMap<_, _>>();
     let mut targets = BTreeMap::new();
     let mut sectors = BTreeMap::new();
-    let mut basis = state.cash;
+    let mut basis = state.cash + state.dividends.value();
     for (s, p) in &state.positions {
         let c = cards.get(s)?;
         if c.facts.session_dates.first() != Some(&report.day) || c.facts.price <= 0. {
@@ -209,6 +209,7 @@ pub(crate) fn preview(
         );
     }
     let marked = after.cash
+        + after.dividends.value()
         + after
             .positions
             .iter()

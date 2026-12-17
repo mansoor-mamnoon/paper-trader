@@ -33,6 +33,7 @@ pub fn source_of(url: &str) -> String {
         .next()
         .unwrap_or("");
     match host {
+        "api.nasdaq.com" if url.contains("/dividends?") => "Nasdaq dividends",
         "api.nasdaq.com" => "Nasdaq screener",
         "www.nasdaqtrader.com" => "Nasdaq fund directory",
         "query1.finance.yahoo.com" if url.contains("/trending/") => "Yahoo trending",

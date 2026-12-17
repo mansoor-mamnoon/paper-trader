@@ -11,7 +11,7 @@ fn escape(s: &str) -> String {
 pub fn snapshot(state: &State, day: &str) -> String {
     let equity = state.equity();
     let invested = if equity > 0. {
-        (1. - state.cash / equity) * 100.
+        (1. - (state.cash + state.dividends.value()) / equity) * 100.
     } else {
         0.
     };

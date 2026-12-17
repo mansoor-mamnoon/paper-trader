@@ -71,6 +71,8 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         "account": {
             "equity": equity,
             "cash": state.cash,
+            "dividends_due":state.dividends.value(),
+            "receivables":state.dividends.due,
             "start": START_CASH,
             "return_pct": (equity / START_CASH - 1.0) * 100.0,
             "benchmark": benchmark,

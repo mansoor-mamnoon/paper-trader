@@ -11,10 +11,13 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
 fn marked(state: &State, day: NaiveDate) -> Option<f64> {
-    state.positions.values().try_fold(state.cash, |total, p| {
-        let price = p.mark?;
-        (price > 0. && date(p.price_at?) == day).then_some(total + p.quantity * price)
-    })
+    state
+        .positions
+        .values()
+        .try_fold(state.cash + state.dividends.value(), |total, p| {
+            let price = p.mark?;
+            (price > 0. && date(p.price_at?) == day).then_some(total + p.quantity * price)
+        })
 }
 
 /// Capture the previous close before settling the first screened orders.

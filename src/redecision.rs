@@ -469,6 +469,8 @@ pub fn run(store: &Store, brain: &dyn Brain, day: &str, for_account: bool) -> Re
     ensure!(
         state.positions == before.positions
             && state.cash == before.cash
+            && state.dividends == before.dividends
+            && state.corporate_actions == before.corporate_actions
             && state.realized_pnl == before.realized_pnl
             && n == store.fill_count()?
             && curve == store.equity_curve()?,

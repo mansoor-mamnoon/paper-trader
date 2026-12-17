@@ -58,7 +58,8 @@ pub(crate) fn corporate_actions(
                     &format!("{symbol} split {numerator}-for-{denominator}"),
                 )?;
             }
-            ("dividends", _, _, Some(amount)) if amount > 0.0 => {
+            // Legacy opening-order simulations without daily ownership snapshots.
+            ("dividends", _, _, Some(amount)) if amount > 0.0 && !state.dividends.active() => {
                 let cash = position.quantity * amount;
                 state.cash += cash;
                 state.realized_pnl += cash;

@@ -34,6 +34,9 @@ use std::time::Instant;
 
 /// Where the day's data comes from. The live feed is the internet; tests use a fixture.
 pub trait Feed {
+    fn dividend_payment(&self, _claim: &crate::dividends::Claim) -> Option<chrono::NaiveDate> {
+        None
+    }
     fn wall_clock(&self) -> Option<f64> {
         None
     }
@@ -74,6 +77,9 @@ pub trait Feed {
 pub struct Live;
 
 impl Feed for Live {
+    fn dividend_payment(&self, claim: &crate::dividends::Claim) -> Option<chrono::NaiveDate> {
+        crate::dividends::nasdaq(claim)
+    }
     fn wall_clock(&self) -> Option<f64> {
         Some(store::now())
     }
@@ -741,6 +747,7 @@ pub fn run_with_snapshot(
     let mut extra = scoring::due(store, &day)?;
     if measure {
         extra.extend(crate::cadence::scoring::due(store, cutoff)?);
+        extra.extend(state.dividends.recent());
     }
     if let Some(requests) = &requests {
         extra.extend(requests.pending.keys().cloned());
@@ -751,10 +758,17 @@ pub fn run_with_snapshot(
     } else {
         fetch_prices(&extra).0
     };
+    quotes.extend(extra_quotes);
+    let dividends = measure.then(|| {
+        crate::dividends::Book::prepare(&state, cutoff, &quotes, |claim| {
+            feed.dividend_payment(claim)
+        })
+    });
     let score_prices = feed.scoring_entries(store, &day)?;
     let settlement = store.begin_settlement(&state)?;
     if measure {
         crate::forward::anchor(store, &state)?;
+        state.dividends.start_daily();
         crate::outcomes::freeze_previous(store, &day)?;
     }
     crate::outcomes::score(store, &day, &quotes, &score_prices)?;
@@ -788,7 +802,6 @@ pub fn run_with_snapshot(
             control.capture(store, &initial, &prices, at, fills)?;
         }
     }
-    quotes.extend(extra_quotes);
     scoring::score(store, &day, &quotes)?;
     if measure {
         crate::cadence::scoring::score(store, cutoff, &quotes)?;
@@ -796,8 +809,14 @@ pub fn run_with_snapshot(
     for s in extra {
         quotes.remove(&s);
     }
+    if let Some(dividends) = dividends {
+        dividends.settle(store, &mut state, cutoff, at)?;
+    }
     state.funding.advance(crate::execution::date(at));
     broker::settle_with_mergers(store, &mut state, &quotes, at, &discovery.mergers)?;
+    if measure {
+        state.dividends.remember(cutoff, &state.positions);
+    }
     if measure && !crate::forward::close(store, &state, &quotes["SPY"], day.parse()?)? {
         report.problems.push(
             "Missing current close or ambiguous benchmark history. Forward comparison paused."

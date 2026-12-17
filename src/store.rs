@@ -79,6 +79,7 @@ pub struct Order {
 #[serde(default)]
 pub struct State {
     pub funding: crate::execution::Funding,
+    pub dividends: crate::dividends::Book,
     pub decided_session: String,
     /// Which engine last wrote the state. Empty for the desk this one replaced.
     pub engine: String,
@@ -103,6 +104,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             funding: crate::execution::Funding::default(),
+            dividends: crate::dividends::Book::default(),
             decided_session: String::new(),
             engine: String::new(),
             cash: START_CASH,
@@ -124,7 +126,9 @@ impl Default for State {
 
 impl State {
     pub fn equity(&self) -> f64 {
-        self.cash + self.positions.values().map(|p| p.market_value).sum::<f64>()
+        self.cash
+            + self.dividends.value()
+            + self.positions.values().map(|p| p.market_value).sum::<f64>()
     }
 }
 
