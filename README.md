@@ -65,7 +65,7 @@ See the [architecture](docs/PORTFOLIO.md), [allocator](src/portfolio.rs), [agent
 | Quality | Positive net income and operating cash in matched annual SEC facts, plus a favorable business assessment |
 | Momentum | Positive average 12- and 6-month excess returns ending 21 sessions ago, and a close above the 200-session mean |
 | Events | Cited company-specific bullish case and completed skeptic check. A priced-in story cannot qualify as an event |
-| Cash | Seek separate approval for each incremental purchase when at least 0.10% remains. Vetoes and planned sales stay in force. |
+| Cash | At 0.10% free cash, review each proposed increase before sharing cash among approvals. Vetoes and planned sales stay in force. |
 
 New risk requires a five-session forecast of excess return above the modeled 40 basis point round trip. A named replacement also needs that much forecast improvement over the outgoing stock. This is a consistency check on uncalibrated estimates. It cannot establish a trading edge.
 
