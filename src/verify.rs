@@ -23,6 +23,11 @@ fn read(path: &str) -> Result<Store> {
 pub fn check_targets(state: &State, r: &Report) -> Result<()> {
     let plan = r.research.plan.as_ref().context("no portfolio plan")?;
     r.research.screen.audit(plan, &r.day)?;
+    let current = if plan.balanced_weights {
+        crate::portfolio::current
+    } else {
+        crate::portfolio::legacy_current
+    };
     let mut names = BTreeSet::new();
     let mut totals = BTreeMap::new();
     let mut issuers = BTreeMap::new();
@@ -36,7 +41,7 @@ pub fn check_targets(state: &State, r: &Report) -> Result<()> {
             "invalid or duplicate stock {s}"
         );
         ensure!(
-            t.current_bps == crate::portfolio::current(state, s)
+            t.current_bps == current(state, s)
                 && r.cards
                     .iter()
                     .any(|c| &c.symbol == s && c.sector == t.sector),

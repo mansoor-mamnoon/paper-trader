@@ -32,6 +32,8 @@ pub struct Target {
 #[serde(default)]
 pub struct Plan {
     pub targets: Vec<Target>,
+    /// Older ballots rounded every holding separately.
+    pub balanced_weights: bool,
     pub cash_bps: u32,
     pub constraints: Vec<String>,
     pub review: String,
@@ -78,7 +80,7 @@ impl Plan {
     }
 }
 
-pub fn current(state: &State, symbol: &str) -> u32 {
+pub(crate) fn legacy_current(state: &State, symbol: &str) -> u32 {
     let equity = state.equity();
     if equity <= 0. {
         return 0;
@@ -86,6 +88,46 @@ pub fn current(state: &State, symbol: &str) -> u32 {
     state.positions.get(symbol).map_or(0, |p| {
         (p.market_value / equity * f64::from(TOTAL)).round() as u32
     })
+}
+
+/// Round the components of a known total together. Equal remainders go
+/// to the alphabetically first key, independent of the manager's order.
+fn apportion<'a>(exact: &BTreeMap<&'a str, f64>, total: u32) -> BTreeMap<&'a str, u32> {
+    let mut result = BTreeMap::new();
+    let mut residues = Vec::new();
+    let mut left = total;
+    for (&key, &value) in exact {
+        let floor = value.floor() as u32;
+        result.insert(key, floor);
+        left = left.saturating_sub(floor);
+        residues.push((key, value.fract()));
+    }
+    residues.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+    for (key, _) in residues.into_iter().take(left as usize) {
+        *result.get_mut(key).unwrap() += 1;
+    }
+    result
+}
+
+/// Keep both the book and each sector within a basis point of their
+/// actual weight. Rounding a collection of holds must never create a sale.
+pub fn current(state: &State, symbol: &str) -> u32 {
+    let equity = state.equity();
+    let Some(held) = state.positions.get(symbol).filter(|_| equity > 0.) else {
+        return 0;
+    };
+    let mut sectors = BTreeMap::new();
+    let mut stocks = BTreeMap::new();
+    for (s, p) in &state.positions {
+        let weight = p.market_value / equity * f64::from(TOTAL);
+        *sectors.entry(p.sector.as_str()).or_insert(0.) += weight;
+        if p.sector == held.sector {
+            stocks.insert(s.as_str(), weight);
+        }
+    }
+    let invested = sectors.values().sum::<f64>().round() as u32;
+    let sector = apportion(&sectors, invested.min(TOTAL))[held.sector.as_str()];
+    apportion(&stocks, sector)[symbol]
 }
 
 /// Scale only when a binding limit requires it. Allocate remaining basis
@@ -120,6 +162,7 @@ pub fn allocate(
 ) -> Plan {
     let mut plan = Plan {
         cash_bps: TOTAL,
+        balanced_weights: true,
         ..Plan::default()
     };
     let mut groups = BTreeMap::<String, Vec<usize>>::new();
@@ -155,7 +198,7 @@ pub fn allocate(
     for indices in groups.values() {
         cap(&mut keep, indices, SECTOR);
     }
-    // Individual holding weights can round up by a few basis points in total.
+    // Defensive ceiling if an invalid book reaches allocation.
     cap(&mut keep, &all, TOTAL);
     let mut slots = MAX_NAMES.saturating_sub(
         plan.targets
@@ -256,6 +299,57 @@ mod tests {
             &sectors.keys().cloned().collect(),
         )
     }
+    #[test]
+    fn rounding_never_trims_an_unchanged_funded_book() {
+        let mut state = State {
+            cash: 0.3,
+            ..State::default()
+        };
+        let mut sectors = BTreeMap::new();
+        for (i, value) in [
+            999.6, 999.6, 1000.6, 1000.6, 1000.6, 1000.6, 999.6, 999.6, 999.6, 999.3,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let symbol = format!("S{i}");
+            let sector = format!("g{}", if i == 5 { 3 } else { i / 3 });
+            sectors.insert(symbol.clone(), sector.clone());
+            state.positions.insert(
+                symbol,
+                crate::store::Position {
+                    sector,
+                    market_value: value,
+                    ..Default::default()
+                },
+            );
+        }
+        assert!(
+            sectors
+                .keys()
+                .map(|s| legacy_current(&state, s))
+                .sum::<u32>()
+                > TOTAL
+        );
+        let choices = sectors
+            .keys()
+            .map(|s| Choice {
+                symbol: s.clone(),
+                sleeve: "retained".into(),
+                reason: "hold".into(),
+                desired_bps: current(&state, s),
+                replaces: String::new(),
+            })
+            .collect();
+        let p = allocate(&state, choices, &sectors, &BTreeSet::new());
+        assert_eq!(p.cash_bps, 0);
+        assert!(p.targets.iter().all(|t| t.action == "HOLD"));
+        assert_eq!(p.turnover().sales_bps, 0);
+        let tied = apportion(&BTreeMap::from([("B", 999.5), ("A", 999.5)]), 1999);
+        assert_eq!(tied["A"], 1000);
+        assert_eq!(tied["B"], 999);
+    }
+
     #[test]
     fn overlapping_caps_do_not_exaggerate_unavoidable_trades() {
         let mut p = plan(5, 1);
