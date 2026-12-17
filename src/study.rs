@@ -115,7 +115,7 @@ pub fn run(root: &Path, fetch: bool) -> Result<Value> {
     Ok(json!({"roster":MEMBERS,"histories":tape.len()-1,"unavailable":missing,"panels":panels}))
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Book {
     shares: BTreeMap<String, f64>,
     cash: f64,

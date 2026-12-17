@@ -219,6 +219,41 @@ pub fn run(root: &Path) -> Result<Value> {
     )
 }
 
+#[derive(Default)]
+struct MonthlyHold {
+    current: Option<(NaiveDate, f64, Book)>,
+    effects: BTreeMap<NaiveDate, f64>,
+}
+
+impl MonthlyHold {
+    fn begin(&mut self, day: NaiveDate, actual: &Book) -> Result<()> {
+        if let Some((_, &nav)) = actual.yearly.last_key_value() {
+            ensure!(nav > 0., "cannot compare insolvent positions");
+            self.current = Some((day, nav, actual.clone()));
+        }
+        Ok(())
+    }
+
+    fn mark(&mut self, tape: &Tape, day: NaiveDate, actual: &Book) {
+        if let Some((start, basis, prior)) = &mut self.current {
+            prior.step(tape, day, None, 0.002, SLOTS);
+            self.effects.insert(
+                *start,
+                (actual.yearly[&day.year()] - prior.yearly[&day.year()]) / *basis,
+            );
+        }
+    }
+
+    fn summary(&self) -> Value {
+        let count = self.effects.len();
+        json!({"count":count,
+            "wins":self.effects.values().filter(|&&r|r>1e-12).count(),
+            "losses":self.effects.values().filter(|&&r|r< -1e-12).count(),
+            "mean":(count>0).then(|| self.effects.values().sum::<f64>()/count as f64),
+            "by_trade_date":self.effects})
+    }
+}
+
 fn panel(
     tape: &Tape,
     schedule: &Schedule,
@@ -228,6 +263,7 @@ fn panel(
 ) -> Result<Value> {
     let mut books: [Book; 7] = std::array::from_fn(|_| Book::start());
     let mut months = BTreeMap::new();
+    let mut hold = MonthlyHold::default();
     let mut entries = BTreeMap::new();
     let mut audit = BTreeMap::new();
     let mut selected = BTreeMap::new();
@@ -241,6 +277,7 @@ fn panel(
             observed += s.signals.len();
             reactions += s.events.len();
             eligible += s.order.len();
+            hold.begin(day, &books[0])?;
             let picks = s.select(&books[0], false, true, None);
             funded += picks.len();
             if name == "continuous" {
@@ -278,6 +315,7 @@ fn panel(
                 SLOTS,
             );
         }
+        hold.mark(tape, day, &books[0]);
         books[6].benchmark(tape, day, days == 0, b.close)?;
         months.insert(
             (day.year(), day.month()),
@@ -309,6 +347,7 @@ fn panel(
             json!(reruns.into_iter().collect::<BTreeMap<_, _>>());
         result["selection_evidence"] = json!(audit);
     }
+    result["monthly_vs_hold"] = hold.summary();
     result["entries"] = json!(entries);
     Ok(result)
 }
@@ -337,6 +376,35 @@ mod tests {
             })
             .collect()
     }
+    #[test]
+    fn monthly_comparison_keeps_dividends_skips_entry_and_resets_to_actual_positions() {
+        let mut a = series();
+        a[2].dividend = 2.;
+        a[3].close = 125.;
+        let tape = Tape::from([("A".into(), a), ("B".into(), series())]);
+        let mut actual = Book::start();
+        let mut hold = MonthlyHold::default();
+        hold.begin(day(10), &actual).unwrap();
+        actual.step(&tape, day(10), Some(&["A".into()]), 0.002, 1);
+        hold.mark(&tape, day(10), &actual);
+        assert_eq!(hold.summary()["count"], 0);
+        hold.begin(day(11), &actual).unwrap();
+        actual.step(&tape, day(11), Some(&["B".into()]), 0.002, 1);
+        hold.mark(&tape, day(11), &actual);
+        for d in [day(14), day(15)] {
+            actual.step(&tape, d, None, 0.002, 1);
+            hold.mark(&tape, d, &actual);
+        }
+        let loss = hold.effects[&day(11)];
+        assert!((loss - (0.998 / 1.002 - 1.27)).abs() < 1e-10);
+        hold.begin(day(16), &actual).unwrap();
+        actual.step(&tape, day(16), None, 0.002, 1);
+        hold.mark(&tape, day(16), &actual);
+        assert_eq!(hold.summary()["count"], 2);
+        assert_eq!(hold.summary()["losses"], 1);
+        assert_eq!(hold.effects[&day(16)], 0.);
+    }
+
     #[test]
     fn wait_for_completed_reaction_and_exclude_same_day_or_future_filings() {
         let mut prices = series();
