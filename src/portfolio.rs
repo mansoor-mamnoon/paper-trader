@@ -177,7 +177,7 @@ pub fn current(state: &State, symbol: &str) -> u32 {
 
 /// Scale only when a binding limit requires it. Allocate remaining basis
 /// points by largest remainder, breaking ties in manager preference order.
-fn cap(amounts: &mut [u32], indices: &[usize], limit: u32) {
+pub(crate) fn cap(amounts: &mut [u32], indices: &[usize], limit: u32) {
     let sum: u32 = indices.iter().map(|&i| amounts[i]).sum();
     if sum <= limit {
         return;
