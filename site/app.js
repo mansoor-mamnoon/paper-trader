@@ -32,7 +32,7 @@ function stats(d) {
   const cells = [
     ["Equity", usd(a.equity), `<span class="${tone(a.return_pct)}">${pct(a.return_pct)}</span> since ${usd(a.start)}`],
     ["SPY price", usd(a.benchmark), `${pct(a.benchmark_return_pct)} over the same days`],
-    ["Invested", usd(positions), `cash ${usd(a.cash)}`],
+    ["Invested", usd(positions), `cash ${usd(a.cash)}` + (a.dividends_due ? ` · dividends due ${usd(a.dividends_due)}` : "")],
     ["Realized", usd(a.realized_pnl), `fees ${usd(a.fees)}, max drawdown ${(a.max_drawdown * 100).toFixed(1)}%`],
   ];
   $("stats").innerHTML = cells.map(([l, v, s]) => `<div class="card stat"><span class="label">${l}</span><strong>${v}</strong><small>${s}</small></div>`).join("");
@@ -264,8 +264,10 @@ function how(d) {
     "The trend ranking compares six- and twelve-month returns with SPY, ending 21 trading days ago. It favors persistent strength above the 200-day average and gives qualifying holdings priority.",
     "Quality, momentum and events are separate ways to qualify. Retained holdings can stay without qualifying for an increase.",
     `An increase needs a forecast above SPY by more than ${Math.round(r.slippage * 20000)} basis points, the modeled round-trip cost. Forecasts can be wrong.`,
+    "When a sale depends on a better investment, the remaining purchases must still justify it after vetoes and trading costs. The reviewer can separately approve sales for risk or a broken thesis.",
     "The manager sets maximum weights. The reviewer sees the sized orders and can veto changes. Exposure limits can still require a sale.",
     `Target trades model zero online commission and ${(r.slippage * 100).toFixed(1)}% adverse slippage per side. Sale-funded shares are restricted until settlement.`,
+    "Dividends use the share count before the ex-date. Unpaid amounts count toward equity. The simulator credits cash after the close on or after a matching Nasdaq payment date.",
     "If a holding stops quoting, the broker checks SEC exchange notices for a cash merger. A verified redemption credits cash for future decisions and appears in closed trades.",
     "Overnight observations inform research. Day orders use positive-volume regular-session bars, sales first.",
     "Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.",
@@ -358,6 +360,8 @@ function paired(d) {
   box.hidden = !control && !rows.length;
   if (box.hidden) return;
   const bp = v => v == null ? "—" : (v > 0 ? "+" : "") + (10000*v).toFixed(1);
+  const recent = d.recent_comparisons || [];
+  const dollars = n => n == null ? "—" : `<span class="${tone(n)}">${n < 0 ? "−" : n > 0 ? "+" : ""}${usd(Math.abs(n))}</span>`;
   const comparison = control ? [
     ["Agents",sim.fills,usd(sim.traded),usd(sim.cost),usd(sim.cash)],
     ["Price leaders",control.fills,usd(control.traded),usd(control.cost),usd(control.cash)]
@@ -372,6 +376,9 @@ function paired(d) {
     <div class="scroll">${table(["Through","Scored","Agents vs hold","Price rule vs hold","Agents vs price rule"],
       rows.map(x => [x.sessions === 1 ? "First close" : "Fifth close",x.scored+" / "+x.recorded,bp(x.desk_vs_hold),bp(x.screen_vs_hold),bp(x.desk_vs_screen)]))}</div>` :
     '<p class="small">No paired results yet. The first comparison needs closing prices after the orders execute.</p>'}
+    ${recent.length ? `<details id="daily-comparison" open><summary>Each trading day versus holding</summary>
+    <div class="scroll">${table(["First close","Agent fills","Agents","Price rule"], recent.map(r => [esc(r.close), r.fills, dollars(r.agent_usd), dollars(r.rule_usd)]))}</div>
+    <p class="small muted">Each amount measures the difference from leaving that morning’s starting positions unchanged through the close. Each day has a different starting account. A dash means the comparison is incomplete.</p></details>` : ""}
     <p class="small muted">The price rule spreads capital across the saved price leaders within exposure limits. Each comparison uses filled quantities and prices from both trading windows. Missing data can leave a pair unscored. Five-session windows overlap. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/PAIRED.md">Read the method</a></p>`;
 }
 
@@ -410,14 +417,15 @@ function portfolio(d) {
   if (f) {
     $("forward").innerHTML = `<div class="head"><h2>Since the new screen</h2><span class="label">${esc(f.start)} through ${esc(f.through)}</span></div>
       <div class="line">Paper account <b>${pct(100*f.return)}</b> · SPY with dividends <b>${pct(100*f.spy_return)}</b> · Difference <b class="${tone(f.excess)}">${(100*f.excess).toFixed(2)} pp</b></div>
-      <p class="small muted">Measured from ${usd(f.basis)} at closing prices. Includes simulated trading costs and holds SPY distributions in cash. The earlier ledger used estimated sale proceeds to value stocks.</p>`;
+      <p class="small muted">Measured from ${usd(f.basis)} at closing prices. Includes simulated trading costs and holds SPY distributions in cash. The earlier ledger used estimated sale proceeds to value stocks. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/CADENCE.md#december-16-audit">December 16 audit and dividend error</a></p>`;
   }
   $("allocation").hidden = !p;
   $("outcomes").hidden = !o?.recorded;
   if (p) {
     $("plan-day").textContent = d.latest.day + (research.reused_calls ? ` · New vote using ${research.reused_calls} saved research calls` : research.replay ? " · Rerun" : "");
     $("allocation-plot").src = "allocation.svg?v=" + d.generated_at;
-    const mix = {quality:0, momentum:0, event:0, cash:p.cash_bps};
+    const mix = {quality:0, momentum:0, event:0, cash:p.cash_bps - (p.due_bps || 0)};
+    if (p.due_bps) mix["dividends due"] = p.due_bps;
     for (const t of p.targets) if (t.target_bps) mix[t.choice.sleeve] = (mix[t.choice.sleeve] || 0) + t.target_bps;
     $("mix").innerHTML = Object.entries(mix).map(([k,v]) => `<span>${esc(k)} <b>${(v/100).toFixed(2)}%</b></span>`).join("");
     const warnings = Object.entries(d.valuation_warnings || {}).filter(([s]) => d.pending?.[s]).map(([,message]) => message);
@@ -451,7 +459,8 @@ function portfolio(d) {
     }
     const vetoes = Object.entries(p.blocks || {}).map(([symbol,reason]) => symbol + " · " + reason);
     $("review").textContent = ["Reviewer · " + p.review, ...vetoes].join(" ");
-    $("constraints").textContent = [...p.constraints, "Settled cash " + usd(d.funding?.settled)].join(" ");
+    const due = Object.values(d.account.receivables || {}).map(c => `${c.symbol} dividend of ${usd(c.rate * c.quantity)} · ${c.payable ? "payable " + c.payable : "awaiting a confirmed payment date"}`);
+    $("constraints").textContent = [...p.constraints, "Settled cash " + usd(d.funding?.settled), ...due].join(" ");
   }
   if (o?.recorded) {
     const relative = v => v == null ? "—" : pct(v*100);

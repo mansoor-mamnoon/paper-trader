@@ -154,7 +154,7 @@ main.wrap { padding-top:24px; padding-bottom:50px; }
 @media (max-width: 620px) {
   #paired table { font-size: 0.81rem; }
   #paired th, #paired td { padding: 7px 3px; }
-  #paired th { letter-spacing: 0; font-size: 10px; }
+  #paired th { letter-spacing: 0; font-size: 10px; white-space: normal; text-wrap: balance; }
 }
 #deal-restrictions, #valuation-warnings { border-left: 4px solid var(--ink); padding: 8px 12px; background: var(--yellow); color: var(--ink); }
 
@@ -172,3 +172,6 @@ main.wrap { padding-top:24px; padding-bottom:50px; }
   #fundamental-comparison td:nth-child(4)::before { content: "Continuous"; }
   #fundamental-comparison td:nth-child(5)::before { content: "Worst drawdown"; }
 }
+
+#results-drift figure { display: grid; gap: 9px; margin: 16px 0; }
+#results-drift .barrow:last-child i { background: var(--blue); }
