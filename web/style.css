@@ -172,3 +172,6 @@ main.wrap { padding-top:24px; padding-bottom:50px; }
   #fundamental-comparison td:nth-child(4)::before { content: "Continuous"; }
   #fundamental-comparison td:nth-child(5)::before { content: "Worst drawdown"; }
 }
+
+#results-drift figure { display: grid; gap: 9px; margin: 16px 0; }
+#results-drift .barrow:last-child i { background: var(--blue); }

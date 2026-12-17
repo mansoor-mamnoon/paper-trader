@@ -264,6 +264,7 @@ function how(d) {
     "The trend ranking compares six- and twelve-month returns with SPY, ending 21 trading days ago. It favors persistent strength above the 200-day average and gives qualifying holdings priority.",
     "Quality, momentum and events are separate ways to qualify. Retained holdings can stay without qualifying for an increase.",
     `An increase needs a forecast above SPY by more than ${Math.round(r.slippage * 20000)} basis points, the modeled round-trip cost. Forecasts can be wrong.`,
+    "When a sale depends on a better investment, the remaining purchases must still justify it after vetoes and trading costs. The reviewer can separately approve sales for risk or a broken thesis.",
     "The manager sets maximum weights. The reviewer sees the sized orders and can veto changes. Exposure limits can still require a sale.",
     `Target trades model zero online commission and ${(r.slippage * 100).toFixed(1)}% adverse slippage per side. Sale-funded shares are restricted until settlement.`,
     "Dividends use the share count before the ex-date. Unpaid amounts count toward equity. The simulator credits cash after the close on or after a matching Nasdaq payment date.",
