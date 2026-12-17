@@ -465,6 +465,57 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
     )
 }
 
+/// Rerun only the portfolio roles against dated evidence. No writable
+/// connection, replacement ballot, settlement or current market feeds.
+pub fn ballot(path: &str, day: &str, brain: &dyn crate::llm::Brain) -> Result<Value> {
+    let db = read(path)?;
+    let before = db.load()?;
+    let mut state = before.clone();
+    let (saved, body) = db.reports(1)?.pop().context("missing decision")?;
+    let mut report: Report = serde_json::from_str(&body)?;
+    let cutoff = day.parse()?;
+    ensure!(
+        day == saved
+            && day == report.day
+            && day == state.decided_session
+            && day == report.research.screen.day
+            && report.at == state.last_at
+            && crate::execution::date(report.at) == cutoff
+            && report
+                .cards
+                .iter()
+                .all(|c| report.research.forecasts.contains_key(&c.symbol)
+                    && c.facts.session_dates.first().is_some_and(|d| d == day)
+                    && c.headlines
+                        .iter()
+                        .all(|h| h.day.as_str() <= day && h.published <= report.at))
+            && report
+                .research
+                .financials
+                .values()
+                .all(|f| f.filed < cutoff
+                    && f.newer_quarter.as_ref().is_none_or(|q| q.filed < cutoff)),
+        "incomplete or misdated evidence"
+    );
+    check_targets(&state, &report)?;
+    let original = preview(&state, &report)?;
+    state.pending.clear();
+    report.research.plan = None;
+    report.note.clear();
+    report.decisions.clear();
+    committee::vote(brain, &mut state, &mut report)?;
+    check_targets(&state, &report)?;
+    let rehearsal = preview(&state, &report)?;
+    let orders = std::mem::replace(&mut state.pending, before.pending.clone());
+    ensure!(
+        state == before && db.load()? == before,
+        "portfolio replay changed balances"
+    );
+    Ok(
+        json!({"day":day,"original_preview":original,"replay_preview":rehearsal,"plan":report.research.plan,"orders":orders,"calls":brain.take_calls()}),
+    )
+}
+
 /// Obtain a second opinion using the saved facts alone. No authority to
 /// modify the ballot, execute an order or add this diagnostic to the ledger.
 pub fn recheck(path: &str, day: &str, brain: &dyn crate::llm::Brain, early: bool) -> Result<Value> {

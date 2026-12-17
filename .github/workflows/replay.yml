@@ -2,6 +2,10 @@ name: Isolated portfolio replay
 on:
   workflow_dispatch:
     inputs:
+      friday_ballot:
+        type: boolean
+        description: Repeat only the portfolio roles on the frozen December 11 account in memory
+        default: false
       deals_only:
         type: boolean
         description: Check only archived issuer IDs for earlier merger and tender notices
@@ -28,7 +32,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
         with:
-          ref: account
+          ref: ${{ inputs.friday_ballot && '185954af662893af7ac03c8d7f1cc8f85af49cdf' || 'account' }}
           path: snapshot
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -36,6 +40,7 @@ jobs:
       - run: cargo build --release --locked
       - name: Re-evaluate the last saved session on an independent copy
         env:
+          FRIDAY_BALLOT: ${{ inputs.friday_ballot }}
           DEALS_ONLY: ${{ inputs.deals_only }}
           REDUCTIONS_ONLY: ${{ inputs.reductions_only }}
           YIELDS_ONLY: ${{ inputs.yields_only }}
@@ -50,6 +55,14 @@ jobs:
         run: |
           day=$(jq -er '.latest.day' snapshot/site/api/state.json)
           mkdir trial
+          if [ "$FRIDAY_BALLOT" = true ]; then
+            test "$day" = 2026-12-11
+            sha256sum snapshot/account.sqlite > "$RUNNER_TEMP/snapshot.sha256"
+            ./target/release/paper-trader recheck --ballot --day "$day" --db snapshot/account.sqlite > trial/ballot.json
+            sha256sum --check "$RUNNER_TEMP/snapshot.sha256"
+            jq -e '{day, original_preview, replay_preview, review:.plan.review}' trial/ballot.json
+            exit 0
+          fi
           if [ "$DEALS_ONLY" = true ]; then
             ./target/release/paper-trader deals --state snapshot/site/api/state.json > trial/deals.json
             jq '{cutoff, checked:(.checked | length), notices,missing}' trial/deals.json
