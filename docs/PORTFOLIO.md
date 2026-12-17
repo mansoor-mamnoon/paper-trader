@@ -56,6 +56,16 @@ A named replacement must beat its outgoing holding by more than the round-trip c
 
 The reviewer sees this calculation before voting and the manager sees it on a correction pass. For a nonpositive difference the reviewer is asked to identify a specific risk or thesis change. A mandatory cut still applies. The diagnostic considers requested reductions below the single-stock cap. Sector constraints can also influence them. It does not trace cash or assign every dollar of a sale to purchases.
 
+#### Sales that depend on an alternative purchase
+
+The reviewer now identifies the basis for each proposed discretionary sale. A risk reduction or a broken investment thesis must justify selling even if the proceeds sit in cash. Rejecting a new buy thesis or marking a headline as priced in is insufficient by itself. A hold verdict prevents a discretionary sale. Rust continues to enforce mandatory caps.
+
+For sales justified by a better investment, Rust repeats the comparison **after** purchase vetoes and sizing. A named replacement still needs its own approved pair and a positive forecast difference net of costs. For other switches, the weighted purchase mix must clear the outgoing forecast by more than the round-trip cost. Restricted and named purchases cannot support this mix. An absent forecast or a missing purchase mix blocks the opportunity-based sale.
+
+A 300 bp reduction below the stock cap needs at least 300 bp of available increases. Two sales cannot use the same 300 bp twice. Allocate capacity first to the highest forecast advantage and use alphabetical order for ties. Block the entire discretionary request if the remaining capacity falls short. Recalculate the book after new vetoes because a blocked sale can shrink other purchases. A separate cash top-up can add purchases later but cannot revive a blocked sale. Reviewer comments describe the proposal. The final vetoes and order list govern execution.
+
+These checks apply to a decision at fixed marks. Realized fills can differ when prices change or market data are missing. They cannot verify a model's interpretation of risk or its forecast accuracy. The protocol does not claim this change increases returns.
+
 #### December 14 example
 
 The eligible increases in ABBV, VCTR, ORCL, LLY and UNH total 19.04% of equity. Their weighted five-session forecast is 150.1 basis points above SPY. Replacing a dollar of PANW at its forecast of 120 bp leaves **−9.9 bp** after 40 bp of costs. This is per dollar exchanged. The comparable figures for GILD and CRWD are +30.1 bp and +290.1 bp. The [CRWD valuation error](VALUATION.md) makes its forecast especially suspect.
