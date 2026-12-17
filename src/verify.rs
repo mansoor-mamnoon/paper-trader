@@ -518,7 +518,8 @@ pub fn recheck(path: &str, day: &str, brain: &dyn crate::llm::Brain, early: bool
             .valuation(card.facts.market_cap)
             .context("no market cap")?;
         let mut input = json!({"day":day,"company":card.name,"symbol":symbol,"current_bps":target.current_bps,
-            "target_bps":target.target_bps,"cost_bps_one_way":crate::execution::SLIPPAGE*10000.,
+            "target_bps":target.target_bps,"one_way_bps_of_traded_value":crate::execution::SLIPPAGE*10000.,
+            "one_way_cost_bps_of_equity_at_target":crate::execution::SLIPPAGE*f64::from(target.current_bps.abs_diff(target.target_bps)),
             "numbers":crate::agents::facts_line(&card.facts),"screen":report.research.screen.signals.get(symbol),
             "filed_usd":facts,"annual_earnings_yield":format!("{:.4}%",ratios.annual_earnings_yield_pct),
             "annual_operating_cash_over_market_cap":format!("{:.4}%",ratios.annual_operating_cash_to_market_cap_pct),
@@ -531,6 +532,7 @@ pub fn recheck(path: &str, day: &str, brain: &dyn crate::llm::Brain, early: bool
                 "prior_forecast_ends":reversal["previous"]["forecast_end"],
                 "other_executable_orders_unchanged":true,
                 "account_equity_usd":state.equity(),
+                "additional_sale_cost_bps_of_equity_at_flat_prices":(baseline["cost"].as_f64().context("missing cost")?-reversal["cap_only_preview"]["cost"].as_f64().context("missing alternative cost")?)*10000./state.equity(),
                 "cash_difference_usd":baseline["cash"].as_f64().context("missing cash")?-reversal["cap_only_preview"]["cash"].as_f64().context("missing alternative")?,
                 "if_approve_flat_prices":{"cash_usd":baseline["cash"],"cost_usd":baseline["cost"]},
                 "if_reject_flat_prices":{"cash_usd":reversal["cap_only_preview"]["cash"],"cost_usd":reversal["cap_only_preview"]["cost"]}});

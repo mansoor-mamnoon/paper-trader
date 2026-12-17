@@ -55,6 +55,43 @@ fn impossible_amount(text: &str, nav: f64) -> bool {
     })
 }
 
+/// Only interpret explicitly labeled rates. A weight change is not a rate
+/// and the cost as a fraction of NAV depends on the executed trade size.
+fn wrong_rate(text: &str) -> bool {
+    static RATES: LazyLock<[Regex; 2]> = LazyLock::new(|| {
+        let rate = r"(?P<n>\d+(?:\.\d+)?|\.\d+)\s*(?:bps?\b|basis points?\b)";
+        let label = r"(?P<side>one[- ]way|round[- ]trip)\s+(?:friction|costs?|slippage)\b";
+        [
+            Regex::new(&format!(r"(?i){rate}\s+(?:(?:in|of)\s+)?{label}")).unwrap(),
+            Regex::new(&format!(
+                r"(?i){label}\s*(?:(?:is|of|at)\s+|[:=~≈]\s*)?{rate}"
+            ))
+            .unwrap(),
+        ]
+    });
+    RATES.iter().any(|regex| {
+        regex.captures_iter(text).any(|c| {
+            let end = c.get(0).unwrap().end();
+            let rest = text[end..].trim_start().to_ascii_lowercase();
+            if ["of equity", "of nav", "of account", "of portfolio"]
+                .iter()
+                .any(|s| rest.starts_with(s))
+            {
+                return false;
+            }
+            let sides = if c["side"].to_ascii_lowercase().starts_with("one") {
+                1.
+            } else {
+                2.
+            };
+            let expected = crate::execution::SLIPPAGE * 10000. * sides;
+            c["n"]
+                .parse::<f64>()
+                .is_ok_and(|n| (expected - n).abs() > 1e-8)
+        })
+    })
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Yields(BTreeMap<String, Valuation>, Option<f64>);
 impl Yields {
@@ -92,6 +129,11 @@ impl Yields {
         {
             return Some(format!(
                 "{s} cites an account amount larger than the entire USD {nav:.2} portfolio. Explain weight changes only in basis points. Never use corporate reporting units for account cash."
+            ));
+        }
+        if self.1.is_some() && wrong_rate(text) {
+            return Some(format!(
+                "{s} quotes an incorrect slippage rate. Use the supplied costs. Do not estimate or quote friction in your answer."
             ));
         }
         for regex in CLAIMS.iter() {
@@ -184,7 +226,8 @@ impl Yields {
         );
         let system = match self.1 {
             Some(nav) => format!(
-                "{system} Total paper account equity is USD {nav:.2}. All account cash and costs are literal US dollars. Describe trades in basis points of equity. Do not quote account dollar amounts."
+                "{system} Total paper account equity is USD {nav:.2}. All account cash and costs are literal US dollars. Describe trades in basis points of equity. Do not quote account dollar amounts. Slippage per side is {} bp of traded value. Use supplied cost estimates without calculating or quoting costs. Give one short complete sentence per reason.",
+                crate::execution::SLIPPAGE * 10000.
             ),
             None => system,
         };
@@ -306,6 +349,47 @@ mod tests {
             )]),
             None,
         )
+    }
+
+    #[test]
+    fn isolated_review_cannot_misstate_the_traded_value_rate() {
+        let record: Value = serde_json::from_str(include_str!(
+            "../docs/reduction-corrected-units-2026-12-14.json"
+        ))
+        .unwrap();
+        let reason = record["independent_reviews"]["GILD"]["reason"]
+            .as_str()
+            .unwrap();
+        assert!(wrong_rate(reason));
+        assert!(wrong_rate("One-way slippage of 62.6 bps"));
+        for valid in [
+            "40 bp round-trip cost",
+            "one way friction is 20 basis points",
+            "0.626 bp of equity",
+            "round trip costs 1.252 bp of NAV",
+            "sold 313 bps",
+        ] {
+            assert!(!wrong_rate(valid), "{valid}");
+        }
+        let bad = Scripted::new(move |_, _, _, _| Ok(record["independent_reviews"].clone()));
+        let review = sample()
+            .for_account(952.49)
+            .ask(
+                &bad,
+                Agent::Reviewer,
+                "reductions",
+                "",
+                "",
+                &serde_json::json!({}),
+            )
+            .unwrap();
+        assert_eq!(bad.count(Agent::Reviewer), 2);
+        assert!(
+            review["GILD"]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("Evidence check failed")
+        );
     }
 
     #[test]
