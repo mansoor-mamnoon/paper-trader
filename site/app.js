@@ -79,9 +79,10 @@ function pending(d) {
   $("pending").innerHTML = '<ul class="list">' + orders
     .sort((a, b) => a[1].side.localeCompare(b[1].side) * -1)
     .map(([s, o]) => {
-      const blocked = d.flat_price_preview?.execution_restrictions?.[s];
+      const rounding = d.flat_price_preview?.rounding_only;
+      const blocked = rounding || d.flat_price_preview?.execution_restrictions?.[s];
       const share = o.target_bps != null ? ` · target ${(o.target_bps/100).toFixed(2)}%` : o.side === "BUY" && total ? ` · ${Math.round(((o.weight || 1) / total) * 100)}% of the cash` : "";
-      return `<li><div class="line"><span class="badge ${o.side.toLowerCase()}">${o.side}</span><b>${esc(s)}</b>${blocked ? '<span class="badge hot">Will expire</span>' : ""}<span class="small muted">${esc(sectorOf(s, o.sector))}${share}${o.target_bps != null ? " · portfolio review" : o.side === "SELL" && o.exit_checked ? " · fact-checked" : ""}</span></div><div class="small">${esc(o.reason)}</div></li>`;
+      return `<li><div class="line"><span class="badge ${o.side.toLowerCase()}">${o.side}</span><b>${esc(s)}</b>${blocked ? '<span class="badge hot">Will expire</span>' : ""}<span class="small muted">${esc(sectorOf(s, o.sector))}${share}${o.target_bps != null ? " · portfolio review" : o.side === "SELL" && o.exit_checked ? " · fact-checked" : ""}</span></div><div class="small">${rounding ? "The rounded weights added to more than 100%. The original ballot called for holding every stock. No sale is required." : esc(o.reason)}</div></li>`;
     }).join("") + '</ul><p class="small muted" style="margin-top:8px">Target orders use 6:35 a.m. Pacific sale prices and 6:45 a.m. Pacific purchase prices. The simulator records fills after the close. Missing data can prevent a fill.</p>';
 }
 
@@ -443,6 +444,7 @@ function portfolio(d) {
     }
     $("preview").hidden = !sim;
     if (sim) $("preview").textContent = `If prices stay flat on ${sim.day}, the simulator fills ${sim.fills} of ${sim.orders} orders, trades ${usd(sim.traded)}, charges ${usd(sim.cost)} in slippage and leaves ${usd(sim.cash)} cash (${(100*sim.invested).toFixed(2)}% invested). Actual prices and availability can change.`;
+    if (sim?.rounding_only) $("preview").textContent = `The ${sim.day} sale will expire. Rounding made the holdings appear to exceed 100%. All stock and sector weights were within limits. No trades are scheduled to fill.`;
     if (sim?.target_turnover) {
       const t = sim.target_turnover;
       $("preview").textContent += ` The caps require selling at least ${(t.minimum_sales_for_caps_bps/100).toFixed(2)}% of equity. Additional proposed sales total ${(t.additional_sales_bps/100).toFixed(2)}%.`;
