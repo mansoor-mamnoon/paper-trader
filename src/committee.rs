@@ -128,7 +128,7 @@ fn eligible_sleeves(card: &Card, day: &str, r: &Research) -> Vec<&'static str> {
     let Some(f) = r.forecasts.get(&card.symbol) else {
         return out;
     };
-    if f.excess_bps <= round_trip_bps() {
+    if net_excess(f) <= 0 {
         return out;
     }
     let Some(counter) = &card.rebuttal else {
@@ -251,6 +251,11 @@ fn switch_supported(research: &Research, buy: &str, sell: &str) -> bool {
         .get(buy)
         .zip(research.forecasts.get(sell))
         .is_some_and(|(new, old)| new.excess_bps - old.excess_bps > round_trip_bps())
+}
+
+/// An uncalibrated five-session relative forecast, never a cash yield.
+fn net_excess(forecast: &Forecast) -> i32 {
+    forecast.excess_bps.saturating_sub(round_trip_bps())
 }
 
 fn round_trip_bps() -> i32 {
@@ -724,6 +729,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan, equity: f64)
         candidates.insert(s, c);
         files.push(json!({"symbol":s,"sector":c.sector,"existing_target":current,"max_extra_bps":max,"recent_fill":report.research.recent_fills.get(s),
             "sector_room_bps":sector_room,"market_signal":report.research.screen.signals.get(s),"numbers":agents::facts_line(&c.facts),"forecast":report.research.forecasts.get(s),
+            "net_excess_vs_spy_bps":report.research.forecasts.get(s).map(net_excess),
             "financials":report.research.financials.get(s),"valuation":report.research.financials.get(s).and_then(|f| f.valuation(c.facts.market_cap)),"event":c.case,"objection":c.rebuttal,
             "headlines":c.headlines.iter().map(|h|(&h.day,&h.title)).collect::<Vec<_>>()}));
         fields[s] = schema(
@@ -737,8 +743,9 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan, equity: f64)
     let files = serde_json::to_string(&files)?;
     let describe = |book: String| {
         format!(
-            "Date {}. For a repurchase after a recent sale explain what changed and why the opportunity covers costs. Use only supplied fiscal-year ratios. Ignore unsupported claims of dividend yields, free cash flow or trailing twelve-month results. Unallocated {} bp. Available new slots {slots}. Reviewed book {book}. Eligible files {files}",
+            "Date {}. Every eligible increase already clears the assumed {} bp round trip in its raw forecast. net_excess_vs_spy_bps deducts both costs once. A positive value can still be too uncertain to justify investing. It measures relative return against SPY. Absolute return against cash is unknown. downside_bps is a possible loss scenario with unknown probability. Never subtract that scenario as an expected loss. State any material reason for declining incremental exposure. Quality and momentum can qualify without a new headline. For a repurchase after a recent sale explain what changed and why the opportunity covers costs. Use only supplied fiscal-year ratios. Ignore unsupported claims of dividend yields, free cash flow or trailing twelve-month results. Unallocated {} bp. Available new slots {slots}. Reviewed book {book}. Eligible files {files}",
             report.day,
+            round_trip_bps(),
             plan.free_cash_bps()
         )
     };
@@ -1155,6 +1162,8 @@ mod tests {
         let model = Scripted::new(|role, subject, user, schema| match role {
             Agent::Manager if subject == "cash" => {
                 assert_eq!(schema["required"], json!(["PFG"]));
+                assert!(user.contains("\"net_excess_vs_spy_bps\":80"));
+                assert!(user.contains("40 bp round trip"));
                 Ok(json!({"PFG":{"extra_bps":200,"sleeve":"momentum","reason":"further trend"}}))
             }
             Agent::Reviewer if subject == "cash" => {
