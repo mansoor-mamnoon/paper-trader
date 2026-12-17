@@ -9,6 +9,8 @@
 //! 7. Forecast each company, allocate the entire portfolio and verify exposure.
 //! 8. Persist orders, forecasts, debate and the decision checkpoint together.
 
+mod screener;
+
 use crate::agents::{self, Book, Card, Facts, Focus, Holding, Memory};
 use crate::broker;
 use crate::buzz::{self, Attention, Buzz, SourceNote};
@@ -150,6 +152,9 @@ pub struct Report {
     /// Agent name to the model that played it.
     pub models: BTreeMap<String, String>,
     pub funnel: Funnel,
+    /// Date of the original Nasdaq membership when the bulk endpoint failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listing_source_day: Option<chrono::NaiveDate>,
     pub sources: Vec<SourceNote>,
     /// Sector id to how its stocks traded.
     pub tapes: BTreeMap<String, String>,
@@ -649,7 +654,16 @@ pub fn run_with_snapshot(
     let stage = Lap::start("market data and buzz screen");
     let first_step = report.metrics.stages.len();
     let lap = Lap::quiet("data: stock screener");
-    let listings = feed.listings()?;
+    let measure = feed.wall_clock().is_some() && feed.whole_book();
+    let mut cached = BTreeMap::new();
+    let listings = match feed.listings() {
+        Ok(rows) => rows,
+        Err(err) if measure => screener::recover(store, feed, &mut report, &mut cached, &err)
+            .map_err(|e| {
+                anyhow::anyhow!("Nasdaq stock screener failed ({err}). Backup failed ({e})")
+            })?,
+        Err(err) => return Err(err),
+    };
     report.metrics.stages.push(lap.end());
     let lap = Lap::quiet("data: fund directory");
     let funds = feed.funds();
@@ -696,10 +710,20 @@ pub fn run_with_snapshot(
     let lap = Lap::quiet("data: daily bars");
     // The late focus and sector lookups must obey the same cutoff as the
     // initial batch, including if research crosses into a new session.
-    let measure = feed.wall_clock().is_some() && feed.whole_book();
     let cutoff: chrono::NaiveDate = day.parse()?;
     let fetch_prices = |symbols: &BTreeSet<String>| {
-        let (mut prices, errors) = feed.histories(symbols);
+        let missing = symbols
+            .iter()
+            .filter(|s| !cached.contains_key(*s))
+            .cloned()
+            .collect();
+        let (mut prices, errors) = feed.histories(&missing);
+        // Preserve the same rotating research subset even on backup days.
+        prices.extend(
+            symbols
+                .iter()
+                .filter_map(|s| Some((s.clone(), cached.get(s)?.clone()))),
+        );
         if measure {
             for q in prices.values_mut() {
                 q.bars.retain(|b| crate::execution::date(b.at) <= cutoff);

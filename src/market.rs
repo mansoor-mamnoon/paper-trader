@@ -81,7 +81,10 @@ pub fn parse_screener(body: &str) -> Vec<Listing> {
 
 /// Every US-listed stock with its latest session.
 pub fn listings() -> Result<Vec<Listing>> {
-    let rows = parse_screener(&http::get_retry(SCREENER, Duration::from_secs(40), 3)?);
+    let rows = parse_screener(
+        &http::get_retry(SCREENER, Duration::from_secs(20), 2)
+            .map_err(|e| anyhow!("Nasdaq stock screener after two attempts: {e}"))?,
+    );
     if rows.len() < 3000 {
         bail!(
             "The stock screener returned only {} rows; refusing a truncated market",
