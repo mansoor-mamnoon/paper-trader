@@ -128,6 +128,10 @@ Set `SEC_CONTACT` to identify SEC data requests. Use `--minutes` to limit option
 
 GitHub Actions runs at 22:37 UTC with retries at 00:47 and 03:23 UTC. A watchdog checks at 07:17 UTC. Repeated triggers skip completed decisions. The account is saved before Pages deployment. GitHub scheduling delays, provider outages and data gaps remain possible.
 
+If the Nasdaq stock screener times out or returns fewer than 3,000 stocks, the [backup screen](src/desk/screener.rs) looks back at most five trading sessions for a direct Nasdaq list. It requires an intact snapshot of at least 500 distinct eligible stocks. A backup list cannot seed another backup. Rust validates current and prior closing prices, current volume and stock type against Yahoo Finance. It excludes split conflicts and checks the saved price against the snapshot session or its preceding close within 0.5%. It stops before processing the account if fewer than 90% of the saved stocks pass. Normal eligibility and execution checks still apply.
+
+The dashboard flags these sessions. The backup can miss newly listed or newly eligible stocks. It estimates market capitalization from the original implied share count and the fresh close. A successful workflow can therefore report degraded data coverage. An early failure can leave the last completed dashboard published. Check the session date before using it.
+
 ```sh
 gh secret set PAPER_TRADER_API_KEY
 gh workflow run account.yml --ref main
