@@ -202,7 +202,9 @@ pub fn execute(store: &Store, state: &mut State, prices: &Prices, at: f64) -> Re
         .unwrap_or_default();
     let mut blocked_sales = BTreeMap::new();
     let ballot = ballot.and_then(|r| r.research.plan);
-    let rounding_only = ballot.as_ref().is_some_and(|plan| plan.rounding_only());
+    let rounding_only = ballot
+        .as_ref()
+        .is_some_and(crate::portfolio::Plan::rounding_only);
     let mut replaces = BTreeMap::new();
     if let Some(plan) = ballot {
         for t in plan.targets {
