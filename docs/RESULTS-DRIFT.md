@@ -23,3 +23,37 @@ Do not promote the signal if it trails SPY in either panel, fails the higher-cos
 ### What does an individual rebalance add?
 
 The initial buy-and-hold comparison can be sensitive to the first twelve names. Before looking at the results, add a second comparison for each monthly decision after initial entry. Clone the exact portfolio at the previous close including cash. Keep it unchanged for one calendar month, including any distributions and missing-mark losses. Compare the changed and unchanged portfolios at that month's final close. Divide the dollar difference by the previous close's value. Count wins and losses, report the arithmetic mean, and keep each observation. This measures whether the typical rebalance helped immediately after costs. Longer effects can be different. The starting portfolios change every month, so these differences cannot be compounded into a strategy.
+
+## Result
+
+**Reject this rule.** It trailed SPY by 8.55 percentage points per year on the continuous path. The initial twelve stocks did better left alone. Trading the reaction basket also lagged ranking the same eligible stocks by the original lagged price signal. The [full replay](results-drift.json) preserves every decision date, the selected filing accessions and the monthly holding comparisons.
+
+| Selection | 2018–22 | Jan 2023–Aug 2026 | Continuous | Worst drawdown | Annual trading / equity |
+|---|---:|---:|---:|---:|---:|
+| Positive results reaction | 0.70% | 14.82% | 6.10% | 42.12% | 9.22× |
+| Same selections at 50 bp | −2.05% | 11.62% | 3.20% | 44.31% | 9.21× |
+| No preference for incumbents | −0.53% | 16.34% | 6.40% | 42.97% | 10.66× |
+| Lagged price rank among positive reactions | 6.87% | 18.75% | 11.61% | 43.10% | 9.09× |
+| Hold initial twelve stocks | 4.90% | 12.22% | 14.60% | 45.03% | 0.12× |
+| Original buffered price screen | 3.64% | 28.74% | 13.42% | 46.51% | 7.40× |
+| SPY reinvested | 9.21% | 22.32% | 14.65% | 33.70% | 0.12× |
+
+The first three return columns use compound annual growth. Drawdown and trading use the continuous path. The primary book beat SPY in 10 of 93 overlapping twelve-month windows. The middle 95% of block resamples ran from −15.55 to −0.28 percentage points of annualized excess. Removing one issuer at a time produced 256 portfolios. All trailed SPY, from 5.03% without DELL to 7.31% without EPAM. The separate August 31 to December 11 extension lost 6.71% against a 7.82% SPY decline.
+
+After initial entry, **43 of 103** continuous monthly switches added value by month-end. The other 60 hurt. The arithmetic mean was −0.318 percentage points per month. The early and later independently initialized periods each averaged about −0.30 points. This evidence concerns this specific trading rule. It cannot determine whether the agent portfolio should rebalance daily or how an individual earnings release should affect a particular investment.
+
+## Coverage and verification
+
+The [archive run](https://github.com/mansoor-mamnoon/paper-trader/actions/runs/49997584070) collected 22,999 dated Item 2.02 events for 575 mapped issuers. These counts include records outside the trading window. Of 52,424 possible member-months, 46,943 had aligned histories, 46,132 had qualifying event dates and 22,668 passed the positive reaction and other filters. The primary rule filled all twelve slots every month. No continuous portfolio recorded a missing-mark loss. This does not solve selection bias from unavailable histories.
+
+The independent [Rust audit](../examples/audit_drift.rs) reads raw price files and the membership CSV, checks which filing was public for every selected stock, recomputes the two-session reaction and solves for the after-cost portfolio by bisection. It verified 1,248 stock selections across 104 entries and 2,177 daily marks. One initial dollar ended at $1.6677407087 versus $3.2579140237 for SPY. The SPY and buffered price controls agreed with the earlier study for all three panels. The audit checks the selected evidence and account path. It does not independently establish the completeness of the SEC or price data.
+
+## Reproduction
+
+Use a copy of the [original price cache](RESEARCH.md). The first command downloads the current SEC history for mapped issuers. The archive workflow also accepts the `results` input. Place its extracted JSON files in `PATH/results/` to skip the download. The next two commands run offline. Historical data and identifiers can change between downloads.
+
+```sh
+cargo run --release --locked -- filings --results --cache PATH
+cargo run --release --locked --offline -- drift --cache PATH > replay.json
+cargo run --locked --offline --example audit_drift -- PATH replay.json
+```
