@@ -174,38 +174,39 @@ impl Yields {
         schema: &Value,
     ) -> BTreeMap<String, String> {
         let mut issues = BTreeMap::new();
-        let mut inspect = |s: &str, text: &Value| {
-            if let Some(reason) = text.as_str().and_then(|t| self.mismatch(s, t)) {
+        let mut inspect = |s: &str, row: &Value, spec: &Value, field: &str| {
+            let text = row[field].as_str().unwrap_or_default();
+            if let Some(reason) = self.mismatch(s, text) {
                 issues.insert(s.to_owned(), reason);
             }
-        };
-        if role == Agent::Fundamental {
-            inspect(subject, &response["thesis"]);
-            inspect(subject, &response["invalidation"]);
-            for field in ["thesis", "invalidation"] {
-                let Some(limit) = schema["properties"][field]["maxLength"].as_u64() else {
-                    continue;
-                };
-                let text = response[field].as_str().unwrap_or_default();
+            if let Some(limit) = spec["properties"][field]["maxLength"].as_u64() {
                 let n = text.chars().count() as u64;
                 if text.trim().is_empty()
                     || n > limit
                     || (n == limit && !text.trim_end().ends_with(['.', '!', '?']))
                 {
-                    issues.entry(subject.to_owned()).or_default().push_str(&format!(
-                        " The {field} appears incomplete. Write one short complete sentence well below {limit} characters."
+                    issues.entry(s.to_owned()).or_default().push_str(&format!(
+                        " {s} {field} appears incomplete. Write one short complete sentence well below {limit} characters."
                     ));
                 }
             }
+        };
+        if role == Agent::Fundamental {
+            for field in ["thesis", "invalidation"] {
+                inspect(subject, response, schema, field);
+            }
         } else if role == Agent::Manager && subject == "portfolio" {
+            let spec = &schema["properties"]["choices"]["items"];
             for row in response["choices"].as_array().into_iter().flatten() {
                 if let Some(s) = row["symbol"].as_str() {
-                    inspect(s, &row["reason"]);
+                    inspect(s, row, spec, "reason");
                 }
             }
+        } else if role == Agent::Reviewer && subject == "holds" {
+            inspect(subject, response, schema, "reason");
         } else if let Some(rows) = response.as_object() {
             for (s, row) in rows {
-                inspect(s, &row["reason"]);
+                inspect(s, row, &schema["properties"][s], "reason");
             }
         }
         issues
@@ -254,7 +255,9 @@ impl Yields {
             "Forecast rejected for {subject}. {}",
             issues[subject].trim()
         );
-        if role == Agent::Manager && subject == "portfolio" {
+        if role == Agent::Reviewer && subject == "holds" {
+            answer["reason"] = "The hold review failed its evidence check twice. No discretionary trades were authorized.".into();
+        } else if role == Agent::Manager && subject == "portfolio" {
             // An omitted holding is protected by the existing reconciliation path.
             let rows = answer["choices"].as_array_mut().unwrap();
             for row in rows.iter() {
@@ -349,6 +352,34 @@ mod tests {
             )]),
             None,
         )
+    }
+
+    #[test]
+    fn truncated_reasons_cannot_approve_trades_or_overrule_holds() {
+        let row = json!({"properties":{"reason":{"maxLength":9}}});
+        let spec = json!({"properties":{"KO":row}});
+        let bad = Scripted::new(|_, subject, _, _| {
+            Ok(match subject {
+                "holds" => json!({"reason":"Keep the "}),
+                "portfolio" => {
+                    json!({"choices":[{"symbol":"KO","reason":"Sell the "},{"symbol":"A","reason":"Fine."}]})
+                }
+                _ => json!({"KO":{"reason":"Risk of (","approve":true}}),
+            })
+        });
+        let y = sample();
+        let review = y
+            .ask(&bad, Agent::Reviewer, "reductions", "", "", &spec)
+            .unwrap();
+        assert_eq!(review["KO"]["approve"], false);
+        let held = y.ask(&bad, Agent::Reviewer, "holds", "", "", &row).unwrap();
+        assert!(held["reason"].as_str().unwrap().contains("failed"));
+        let choices = json!({"properties":{"choices":{"items":row}}});
+        let plan = y
+            .ask(&bad, Agent::Manager, "portfolio", "", "", &choices)
+            .unwrap();
+        assert_eq!(plan["choices"].as_array().unwrap().len(), 1);
+        assert_eq!(plan["choices"][0]["symbol"], "A");
     }
 
     #[test]

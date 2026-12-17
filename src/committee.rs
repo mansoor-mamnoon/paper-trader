@@ -465,7 +465,7 @@ fn review_changes(
             }
             trades.push(json!({"symbol":s,"action":t.action,"from_bps":t.current_bps,"to_bps":t.target_bps,"sleeve":t.choice.sleeve}));
             fields[s] = schema(
-                &json!({"approve":{"type":"boolean"},"reason":{"type":"string","minLength":1,"maxLength":160}}),
+                &json!({"approve":{"type":"boolean"},"reason":{"type":"string","minLength":1,"maxLength":420}}),
             );
         }
         if trades.is_empty() {
@@ -495,8 +495,8 @@ fn review_changes(
         }
     }
     if reviewed == 0 {
-        let spec = schema(&json!({"reason":{"type":"string","minLength":1,"maxLength":240}}));
-        let value=brain.ask(Agent::Reviewer,"holds","Audit the unchanged or mandatory-only book. Describe remaining risk briefly. No new discretionary trades are authorized.",&format!("{brief}\nReviewed book {book}"),&spec)?;
+        let spec = schema(&json!({"reason":{"type":"string","minLength":1,"maxLength":480}}));
+        let value=yields.ask(brain,Agent::Reviewer,"holds","Audit the unchanged or mandatory-only book. Describe remaining risk briefly. No new discretionary trades are authorized.",&format!("{brief}\nReviewed book {book}"),&spec)?;
         notes.push(
             value["reason"]
                 .as_str()
@@ -540,7 +540,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
     ensure!(!symbols.is_empty(), "no viable names");
     let choice = schema(&json!({
         "symbol":{"type":"string","enum":symbols},"sleeve":{"type":"string","enum":["quality","momentum","event","retained"]},
-        "desired_bps":{"type":"integer","minimum":0,"maximum":1500},"reason":{"type":"string","minLength":1,"maxLength":170},
+        "desired_bps":{"type":"integer","minimum":0,"maximum":1500},"reason":{"type":"string","minLength":1,"maxLength":420},
         "replaces":{"type":"string","maxLength":12}
     }));
     let ballot = schema(
@@ -704,7 +704,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan, equity: f64)
             "headlines":c.headlines.iter().map(|h|(&h.day,&h.title)).collect::<Vec<_>>()}));
         fields[s] = schema(
             &json!({"extra_bps":{"type":"integer","minimum":0,"maximum":max},
-            "sleeve":{"type":"string","enum":sleeves},"reason":{"type":"string","maxLength":240}}),
+            "sleeve":{"type":"string","enum":sleeves},"reason":{"type":"string","maxLength":420}}),
         );
     }
     if candidates.is_empty() {
@@ -763,7 +763,7 @@ fn review_cash(brain: &dyn Brain, report: &Report, plan: &mut Plan, equity: f64)
         };
         proposed.push((choice, c.sector.clone(), extra));
         checks[s] = schema(
-            &json!({"approve":{"type":"boolean"},"reason":{"type":"string","maxLength":240}}),
+            &json!({"approve":{"type":"boolean"},"reason":{"type":"string","maxLength":420}}),
         );
     }
     if proposed.is_empty() {
