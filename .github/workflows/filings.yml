@@ -2,6 +2,10 @@ name: Archive reported financials
 on:
   workflow_dispatch:
     inputs:
+      results:
+        type: boolean
+        description: Collect 8-K results announcements instead of company facts
+        default: false
       extra:
         type: string
         description: Optional additional company symbols separated by commas
@@ -22,12 +26,26 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked
+      - name: Collect dated 8-K results announcements serially
+        if: inputs.results
+        env:
+          SEC_CONTACT: ${{ vars.SEC_CONTACT }}
+        run: ./target/release/paper-trader filings --cache historical --results
+      - uses: actions/upload-artifact@v6
+        if: inputs.results
+        with:
+          name: results-filings
+          path: historical/results/*.json
+          retention-days: 30
+          if-no-files-found: error
       - name: Collect dated US GAAP facts serially
+        if: ${{ !inputs.results }}
         env:
           EXTRA: ${{ inputs.extra }}
           SEC_CONTACT: ${{ vars.SEC_CONTACT }}
         run: ./target/release/paper-trader filings --cache historical --extra "$EXTRA"
       - uses: actions/upload-artifact@v6
+        if: ${{ !inputs.results }}
         with:
           name: reported-facts
           path: historical/sec/*.json

@@ -39,6 +39,9 @@ enum Cli {
     },
     /// Cache dated SEC financial records for the historical stock universe
     Filings {
+        /// Save dated 8-K results announcements instead of company facts
+        #[arg(long)]
+        results: bool,
         /// Additional ticker symbols separated by commas
         #[arg(long, default_value = "")]
         extra: String,
@@ -198,7 +201,15 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&audit)?);
             Ok(())
         }
-        Cli::Filings { cache, extra } => {
+        Cli::Filings {
+            cache,
+            extra,
+            results,
+        } => {
+            if results {
+                anyhow::ensure!(extra.is_empty(), "results uses the historical roster");
+                return paper_trader::study::releases::fetch(std::path::Path::new(&cache));
+            }
             paper_trader::filings::fetch(std::path::Path::new(&cache), &extra)
         }
         Cli::Study { cache, fetch } => {
