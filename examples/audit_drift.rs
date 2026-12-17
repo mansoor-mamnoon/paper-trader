@@ -1,7 +1,7 @@
 //! Independent audit of the continuous announcement portfolio. Read raw
 //! prices directly and solve for paid trading costs by bisection.
 use anyhow::{Context, Result, ensure};
-use chrono::{DateTime, NaiveDate};
+use chrono::{DateTime, Datelike, NaiveDate};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -161,19 +161,39 @@ fn main() -> Result<()> {
     let mut shares = BTreeMap::<String, f64>::new();
     let mut cash = 1.;
     let mut nav = 1.;
+    let mut frozen = BTreeMap::<String, f64>::new();
+    let mut cash_held = 0.;
+    let mut basis = 1.;
+    let mut monthly = BTreeMap::new();
+    let mut period = None;
     let mut days = 0;
     let mut count = 0;
     for (&day, _) in tape.range("2018-01-01".parse::<NaiveDate>()?..="2026-08-31".parse()?) {
+        let signal = *tape.range(..day).next_back().context("signal")?.0;
+        let trades = panel["entries"][day.to_string()].as_array();
+        ensure!(
+            trades.is_some() == (day.month() != signal.month()),
+            "wrong trade date {day}"
+        );
+        if trades.is_some() && days > 0 {
+            frozen.clone_from(&shares);
+            cash_held = cash;
+            basis = nav;
+            period = Some(day);
+        }
+        for (s, q) in &frozen {
+            let p: &Prices = &data[s];
+            cash_held += q * p.get(&day).context("missing frozen quote")?.div;
+        }
         days += 1;
         for (s, q) in &shares {
             let p: &Prices = &data[s];
             cash += q * p.get(&day).context("unpriced holding")?.div;
         }
-        if let Some(names) = panel["entries"][day.to_string()].as_array() {
+        if let Some(names) = trades {
             count += 1;
             let mut issuers = BTreeSet::new();
             let mut target = BTreeSet::new();
-            let signal = *tape.range(..day).next_back().context("signal")?.0;
             let close = signal.to_string();
             let (_, members) = roster
                 .lines()
@@ -188,7 +208,7 @@ fn main() -> Result<()> {
                     members.trim_matches('"').split(',').any(|m| m == s),
                     "non-member {s} on {signal}"
                 );
-                let cik = archive[s];
+                let cik = *archive.get(s).context("unknown issuer")?;
                 ensure!(
                     issuers.insert(cik) && target.insert(s.to_owned()),
                     "duplicate issuer"
@@ -246,6 +266,33 @@ fn main() -> Result<()> {
                 .iter()
                 .map(|(s, q)| q * data[s][&day].close)
                 .sum::<f64>();
+        if let Some(start) = period {
+            let value = cash_held
+                + frozen
+                    .iter()
+                    .map(|(s, q)| q * data[s][&day].close)
+                    .sum::<f64>();
+            monthly.insert(start, (nav - value) / basis);
+        }
+    }
+    let summary = &panel["monthly_vs_hold"];
+    ensure!(
+        monthly.len() == 103
+            && summary["count"] == monthly.len()
+            && summary["wins"] == monthly.values().filter(|&&r| r > 1e-12).count()
+            && summary["losses"] == monthly.values().filter(|&&r| r < -1e-12).count(),
+        "monthly tally mismatch"
+    );
+    for (d, delta) in monthly {
+        ensure!(
+            (summary["by_trade_date"][d.to_string()]
+                .as_f64()
+                .context("missing effect")?
+                - delta)
+                .abs()
+                < 1e-9,
+            "wrong effect {d}"
+        );
     }
     let cagr = nav.powf(252. / f64::from(days)) - 1.;
     ensure!(
