@@ -273,7 +273,10 @@ function how(d) {
     "Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.",
   ].map((t) => `<li>${esc(t)}</li>`).join("");
   const sources = d.latest?.sources || [];
-  const fixed = ["Nasdaq stock screener: every US-listed stock in one request", "Nasdaq Trader symbol directory: the list of funds to exclude", "SEC Company Facts for annual filings and newer reported quarters", "Yahoo Finance for daily bars, regular-session execution windows and issuer news", "Google News and Bing News: sector news searches"];
+  const stocks = d.latest?.listing_source_day
+    ? `Backup screen using the ${d.latest.listing_source_day} stock list and fresh Yahoo Finance prices and volume. Market caps are estimates. Newly eligible stocks may be missing.`
+    : "Nasdaq stock screener for US listings. If unavailable, the desk requires fresh prices and volume for at least 90% of a recent saved list.";
+  const fixed = [stocks, "Nasdaq Trader symbol directory: the list of funds to exclude", "SEC Company Facts for annual filings and newer reported quarters", "Yahoo Finance for daily bars, regular-session execution windows and issuer news", "Google News and Bing News: sector news searches"];
   $("sources").innerHTML = fixed.map((t) => `<li>${esc(t)}</li>`).join("") + sources.map((s) => `<li>${esc(s.name)}: <span class="${s.ok ? "pos" : "neg"}">${s.ok ? "answered" : "failed"}</span> <span class="muted">${esc(s.detail)}</span></li>`).join("");
 }
 
@@ -339,7 +342,7 @@ function ops(d) {
     ["Fees", usd(t.fees)],
     ["Turnover", `${num(t.turnover_pct)}% of the account`],
     ["Next-session orders", t.orders_queued ?? 0],
-    ["Funnel", r.funnel ? `${num(r.funnel.listed)} listed → ${num(r.funnel.eligible)} eligible → ${r.funnel.screened} screened → ${r.funnel.candidates} candidates · ${r.funnel.headlines} headlines argued · ${r.funnel.headlines_read ?? 0} fresh headlines read by FinBERT` : "–"],
+    ["Funnel", r.funnel ? `${num(r.funnel.listed)} ${r.listing_source_day ? "revalidated from " + esc(r.listing_source_day) : "listed"} → ${num(r.funnel.eligible)} eligible → ${r.funnel.screened} screened → ${r.funnel.candidates} candidates · ${r.funnel.headlines} headlines argued · ${r.funnel.headlines_read ?? 0} fresh headlines read by FinBERT` : "–"],
   ].map(([k, v]) => `<li><b>${k}:</b> ${v}</li>`).join("");
   $("ops-history").innerHTML = table(["Day ", "Run", "Model", "Calls", "Failed", "Tokens in", "Tokens out", "Turnover", "Fees", "Problems"],
     (d.days || []).map((day) => {
