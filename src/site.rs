@@ -127,6 +127,21 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
         let plan: portfolio::Plan = serde_json::from_value(latest["research"]["plan"].clone())?;
         write_atomic(&root.join("allocation.svg"), &graphics::allocation(&plan))?;
     }
+    // A failed attempt can update the report or the marks without completing a decision.
+    // Only the decision saved in the ledger advances the watchdog's deadline.
+    let next_settlement = if state.decided_session.is_empty() {
+        None
+    } else {
+        crate::market::settled_at(crate::calendar::next(state.decided_session.parse()?))
+    };
+    let schedule = json!({
+        "decided_session": state.decided_session,
+        "next_settlement": next_settlement,
+    });
+    write_atomic(
+        &root.join("api/schedule.json"),
+        &serde_json::to_string(&schedule)?,
+    )?;
     write_atomic(&root.join("api/state.json"), &serde_json::to_string(&body)?)?;
     if !day.is_empty() {
         let calls = store.calls(&day)?;
@@ -144,6 +159,26 @@ pub fn export(store: &Store, output: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schedule_tracks_the_saved_decision_even_when_marks_are_newer() {
+        let store = Store::open(":memory:").unwrap();
+        let mut state = store.load().unwrap();
+        state.decided_session = "2026-12-18".into();
+        state.last_at = "2026-12-21T22:00:00Z"
+            .parse::<chrono::DateTime<chrono::Utc>>()
+            .unwrap()
+            .timestamp() as f64;
+        store.save(&state).unwrap();
+        let dir = std::env::temp_dir().join(format!("pt-schedule-{}", std::process::id()));
+        export(&store, dir.to_str().unwrap()).unwrap();
+        let schedule: Value =
+            serde_json::from_str(&fs::read_to_string(dir.join("api/schedule.json")).unwrap())
+                .unwrap();
+        assert_eq!(schedule["decided_session"], "2026-12-18");
+        assert_eq!(schedule["next_settlement"], "2026-12-21T21:30:00Z");
+        let _ = fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn an_empty_account_exports() {
