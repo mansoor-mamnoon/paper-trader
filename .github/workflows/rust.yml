@@ -8,6 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s scripts
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
