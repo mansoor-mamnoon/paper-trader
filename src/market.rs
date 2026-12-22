@@ -314,17 +314,21 @@ pub fn first_open_day(now: DateTime<Utc>) -> chrono::NaiveDate {
     }
 }
 
+/// The instant a trading day's closing data becomes eligible for the desk.
+pub fn settled_at(day: chrono::NaiveDate) -> Option<DateTime<Utc>> {
+    use chrono::TimeZone;
+    day.and_hms_opt(crate::calendar::close_hour(day), SESSION_SETTLED.1, 0)
+        .and_then(|t| New_York.from_local_datetime(&t).earliest())
+        .map(|t| t.with_timezone(&Utc))
+}
+
 /// When the most recent exchange session ended plus thirty minutes at or before `now`.
 pub fn last_settled(now: DateTime<Utc>) -> DateTime<Utc> {
-    use chrono::TimeZone;
     let mut day = now.with_timezone(&New_York).date_naive();
     loop {
-        let weekday = crate::calendar::trading(day);
-        let settled = day
-            .and_hms_opt(crate::calendar::close_hour(day), SESSION_SETTLED.1, 0)
-            .and_then(|t| New_York.from_local_datetime(&t).earliest())
-            .map(|t| t.with_timezone(&Utc));
-        if let Some(settled) = settled.filter(|t| weekday && *t <= now) {
+        if crate::calendar::trading(day)
+            && let Some(settled) = settled_at(day).filter(|t| *t <= now)
+        {
             return settled;
         }
         day = day.pred_opt().unwrap_or(day);
@@ -622,6 +626,25 @@ mod tests {
         assert!(parse_history(&eur, day).is_err());
         let monday_open = utc("2026-11-09T14:30:00Z").timestamp() as f64;
         assert!(parse_history(&payload(10, monday_open), day).is_err());
+    }
+
+    #[test]
+    fn next_settlement_follows_the_exchange_calendar() {
+        for (previous, expected) in [
+            ("2026-12-18", "2026-12-21T21:30:00Z"),
+            ("2026-12-23", "2026-12-24T18:30:00Z"),
+            ("2026-12-24", "2026-12-28T21:30:00Z"),
+            ("2026-03-06", "2026-03-09T20:30:00Z"),
+        ] {
+            let day = crate::calendar::next(previous.parse().unwrap());
+            let due = settled_at(day).unwrap();
+            assert_eq!(due, utc(expected));
+            assert_eq!(last_settled(due), due);
+            assert_eq!(
+                day_of(last_settled(due - chrono::Duration::seconds(1)).timestamp() as f64),
+                previous
+            );
+        }
     }
 
     #[test]
