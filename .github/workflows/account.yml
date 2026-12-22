@@ -21,10 +21,10 @@ on:
   repository_dispatch:
     types: [run-account]
   schedule:
-    # GitHub can delay or drop a scheduled run, so the job is scheduled three times after
-    # the US session (22:37 UTC is 17:37 New York in winter). A run skips itself when the
-    # desk already processed the latest session, so extra triggers cost nothing.
-    - cron: '37 22 * * 1-5'
+    # First attempt seven minutes after regular settlement, plus two UTC backups.
+    # The watchdog checks the saved decision independently of these triggers.
+    - cron: '37 16 * * 1-5'
+      timezone: America/New_York
     - cron: '47 0 * * 2-6'
     - cron: '23 3 * * 2-6'
 permissions:
@@ -136,11 +136,13 @@ jobs:
       - name: Publish dashboard
         id: deployment
         uses: ./.github/actions/publish-pages
-      - name: Keep the schedule alive
+      - name: Keep the schedules alive
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow enable account.yml --repo "$GITHUB_REPOSITORY" || true
+        run: |
+          gh workflow enable account.yml --repo "$GITHUB_REPOSITORY" || echo "::warning::Could not refresh account schedule"
+          gh workflow enable watchdog.yml --repo "$GITHUB_REPOSITORY" || echo "::warning::Could not refresh watchdog schedule"
       - name: Report a desk failure after preserving its evidence
         if: steps.desk.outcome == 'failure'
         run: exit 1
