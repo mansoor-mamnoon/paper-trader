@@ -136,13 +136,6 @@ jobs:
       - name: Publish dashboard
         id: deployment
         uses: ./.github/actions/publish-pages
-      - name: Keep the schedules alive
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh workflow enable account.yml --repo "$GITHUB_REPOSITORY" || echo "::warning::Could not refresh account schedule"
-          gh workflow enable watchdog.yml --repo "$GITHUB_REPOSITORY" || echo "::warning::Could not refresh watchdog schedule"
       - name: Report a desk failure after preserving its evidence
         if: steps.desk.outcome == 'failure'
         run: exit 1

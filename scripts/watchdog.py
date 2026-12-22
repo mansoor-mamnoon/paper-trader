@@ -28,10 +28,27 @@ def check(repo, now):
         "api", "-H", "Accept: application/vnd.github.raw+json",
         f"repos/{repo}/contents/site/api/schedule.json?ref=account",
     )
+    if not schedule.get("next_settlement") or not schedule.get("decided_session"):
+        raise SystemExit("No completed decision in schedule.json. Check the account export.")
     due = timestamp(schedule["next_settlement"])
     print(f"{now.isoformat()} last decision {schedule['decided_session']}, due {due.isoformat()}")
     if now < due:
         return "current"
+
+    # An independent check on the Mac can restore both schedules after inactivity.
+    # Never override a deliberate pause by the repository owner.
+    workflows = read_github("workflow", "list", "--all", "--repo", repo, "--json", "path,state")
+    for workflow in workflows:
+        path = workflow["path"]
+        if path not in (".github/workflows/account.yml", ".github/workflows/watchdog.yml"):
+            continue
+        if workflow["state"] == "disabled_inactivity":
+            subprocess.run(
+                ["gh", "workflow", "enable", path.split("/")[-1], "--repo", repo],
+                check=True, timeout=30,
+            )
+        elif path.endswith("/account.yml") and workflow["state"] != "active":
+            raise SystemExit(f"Account workflow is {workflow['state']}. Check Actions settings.")
 
     runs = read_github(
         "run", "list", "--repo", repo, "--workflow", "account.yml",

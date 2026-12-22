@@ -26,8 +26,8 @@ class WatchdogTest(unittest.TestCase):
         self.addCleanup(mock.stop)
         return mock.start()
 
-    def check(self, runs, now=MONDAY_NIGHT, schedule=FRIDAY):
-        self.read.side_effect = [json.dumps(schedule), json.dumps(runs)]
+    def check(self, runs, now=MONDAY_NIGHT, schedule=FRIDAY, workflows=()):
+        self.read.side_effect = [json.dumps(schedule), json.dumps(workflows), json.dumps(runs)]
         return watchdog.check(REPO, now)
 
     def test_monday_recovery_ignores_recent_pre_close_success(self):
@@ -54,10 +54,25 @@ class WatchdogTest(unittest.TestCase):
             self.check([run_at("21:30"), run_at("22:00"), run_at("23:00")])
         self.dispatch.assert_not_called()
 
+    def test_inactivity_is_recoverable_but_manual_pause_is_respected(self):
+        account = {"path": ".github/workflows/account.yml", "state": "disabled_manually"}
+        with self.assertRaisesRegex(SystemExit, "disabled_manually"):
+            self.check([], workflows=[account])
+        self.dispatch.assert_not_called()
+        account["state"] = "disabled_inactivity"
+        self.check([], workflows=[account])
+        self.assertEqual(self.dispatch.call_count, 2)
+        self.assertEqual(self.dispatch.call_args_list[0].args[0][2:4], ["enable", "account.yml"])
+
+    def test_missing_ledger_marker_never_starts_a_run(self):
+        with self.assertRaisesRegex(SystemExit, "No completed decision"):
+            self.check([], schedule={"decided_session": "", "next_settlement": None})
+        self.dispatch.assert_not_called()
+
     def test_waking_with_network_down_retries_reads(self):
         self.read.side_effect = [
             subprocess.TimeoutExpired("gh", 30), json.dumps(FRIDAY),
-            subprocess.CalledProcessError(1, "gh"), "[]",
+            subprocess.CalledProcessError(1, "gh"), "[]", "[]",
         ]
         watchdog.check(REPO, MONDAY_NIGHT)
         self.assertEqual(self.sleep.call_count, 2)
