@@ -273,9 +273,13 @@ function how(d) {
     "Holdings can be sold at any age. There are no automatic stop-loss or take-profit orders.",
   ].map((t) => `<li>${esc(t)}</li>`).join("");
   const sources = d.latest?.sources || [];
-  const stocks = d.latest?.listing_source_day
-    ? `Backup screen using the ${d.latest.listing_source_day} stock list and fresh Yahoo Finance prices and volume. Market caps are estimates. Newly eligible stocks may be missing.`
-    : "Nasdaq stock screener for US listings. If unavailable, the desk requires fresh prices and volume for at least 90% of a recent saved list.";
+  const sourceDay = d.latest?.listing_source_day;
+  let stocks = "Nasdaq stock screener for US listings.";
+  if (sourceDay && sourceDay === d.latest.day) {
+    stocks = "Backup screen using Nasdaq Trader exchange directories, CompaniesMarketCap estimates and fresh Yahoo Finance prices and volume. Only stocks with a matching saved industry classification qualify.";
+  } else if (sourceDay) {
+    stocks = `Backup screen using the ${sourceDay} stock list and fresh Yahoo Finance prices and volume. Market caps are estimates. Newly eligible stocks may be missing.`;
+  }
   const fixed = [stocks, "Nasdaq Trader symbol directory: the list of funds to exclude", "SEC Company Facts for annual filings and newer reported quarters", "Yahoo Finance for daily bars, regular-session execution windows and issuer news", "Google News and Bing News: sector news searches"];
   $("sources").innerHTML = fixed.map((t) => `<li>${esc(t)}</li>`).join("") + sources.map((s) => `<li>${esc(s.name)}: <span class="${s.ok ? "pos" : "neg"}">${s.ok ? "answered" : "failed"}</span> <span class="muted">${esc(s.detail)}</span></li>`).join("");
 }
