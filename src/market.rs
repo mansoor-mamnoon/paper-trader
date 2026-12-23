@@ -15,7 +15,7 @@ use std::time::Duration;
 
 const SCREENER: &str =
     "https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=25000&download=true";
-const DIRECTORY: &str = "https://www.nasdaqtrader.com/dynamic/SymDir/";
+pub(crate) const DIRECTORY: &str = "https://www.nasdaqtrader.com/dynamic/SymDir/";
 
 /// One listed stock with its latest session, from the screener.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

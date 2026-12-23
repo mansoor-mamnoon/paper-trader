@@ -152,7 +152,7 @@ pub struct Report {
     /// Agent name to the model that played it.
     pub models: BTreeMap<String, String>,
     pub funnel: Funnel,
-    /// Date of the original Nasdaq membership when the bulk endpoint failed.
+    /// Date of backup membership. Same-day means freshly matched exchange directories.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listing_source_day: Option<chrono::NaiveDate>,
     pub sources: Vec<SourceNote>,

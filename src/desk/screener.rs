@@ -1,5 +1,7 @@
 //! A missing bulk screener must never turn yesterday's quotes into today's.
 //! Use a recent full screen only for membership, names and a share-count estimate.
+mod directory;
+
 use super::{Feed, Listing, Quote, Report, Store};
 use crate::{calendar, execution::date, progress};
 use anyhow::{Result, ensure};
@@ -15,7 +17,7 @@ fn previous(mut day: NaiveDate) -> NaiveDate {
     }
 }
 
-fn membership(store: &Store, day: NaiveDate) -> Result<(NaiveDate, Vec<Listing>)> {
+fn membership(store: &Store, day: NaiveDate) -> Result<Option<(NaiveDate, Vec<Listing>)>> {
     let oldest = (0..5).fold(day, |d, _| previous(d));
     for (saved, body) in store.reports(7)? {
         let source = saved.parse::<NaiveDate>()?;
@@ -37,10 +39,10 @@ fn membership(store: &Store, day: NaiveDate) -> Result<(NaiveDate, Vec<Listing>)
                 .len()
                 == rows.len()
         {
-            return Ok((source, rows));
+            return Ok(Some((source, rows)));
         }
     }
-    anyhow::bail!("no intact Nasdaq stock list from the previous five trading sessions")
+    Ok(None)
 }
 
 fn reprice(
@@ -74,7 +76,7 @@ fn reprice(
             .find(|b| date(b.at) == d)
             .is_some_and(|b| (b.close / l.price - 1.).abs() <= 0.005)
     };
-    if !matches(source) && !matches(previous(source)) {
+    if !matches(source) && (source == day || !matches(previous(source))) {
         return None;
     }
     Some(Listing {
@@ -95,7 +97,12 @@ pub(super) fn recover(
 ) -> Result<Vec<Listing>> {
     let day = report.day.parse()?;
     let prior = previous(day);
-    let (source, rows) = membership(store, day)?;
+    let (source, rows) = if let Some(snapshot) = membership(store, day)? {
+        snapshot
+    } else {
+        progress::log("No recent direct Nasdaq screen. Checking current exchange directories");
+        (day, directory::listings(store, day)?)
+    };
     progress::log(&format!(
         "Nasdaq screener unavailable ({error}). Checking {} stocks from {source} against {day} daily bars",
         rows.len()
@@ -115,11 +122,19 @@ pub(super) fn recover(
         fresh.len(),
         rows.len()
     );
-    let note = format!(
-        "Nasdaq screener unavailable ({error}). Updated {}/{} eligible stocks from {source} with {day} Yahoo closes and volume. Market caps use estimated share counts. New listings and newly eligible stocks may be missing.",
-        fresh.len(),
-        rows.len()
-    );
+    let note = if source == day {
+        format!(
+            "Nasdaq screener unavailable ({error}). Validated {}/{} stocks from Nasdaq Trader directories against CompaniesMarketCap and {day} Yahoo bars. Stocks without a known classification are excluded.",
+            fresh.len(),
+            rows.len()
+        )
+    } else {
+        format!(
+            "Nasdaq screener unavailable ({error}). Updated {}/{} eligible stocks from {source} with {day} Yahoo closes and volume. Market caps use estimated share counts. New listings and newly eligible stocks may be missing.",
+            fresh.len(),
+            rows.len()
+        )
+    };
     progress::log(&note);
     report.problems.push(note);
     report.listing_source_day = Some(source);
@@ -237,7 +252,7 @@ mod tests {
                 .put_report(&r.day, 0., &serde_json::to_string(r).unwrap())
                 .unwrap();
         };
-        let eligible = |d: &str| membership(&store, d.parse().unwrap()).is_ok();
+        let eligible = |d: &str| membership(&store, d.parse().unwrap()).unwrap().is_some();
         save(&r);
         assert!(!eligible("2026-12-14"));
         store.save_universe(&r.day, &rows).unwrap();
