@@ -648,6 +648,47 @@ mod tests {
     }
 
     #[test]
+    fn missing_close_requires_a_matching_settled_regular_session() {
+        let now = utc("2026-12-23T02:52:43Z");
+        let open = utc("2026-12-22T14:30:00Z").timestamp();
+        let row = json!({
+            "timestamp": [open],
+            "meta": {
+                "exchangeTimezoneName":"America/New_York", "dataGranularity":"1d",
+                "regularMarketPrice":341.54, "regularMarketVolume":32_482_204,
+                "regularMarketTime":utc("2026-12-22T21:00:01Z").timestamp(),
+                "fulldayPrice":340.72
+            },
+            "indicators":{"quote":[{"close":[null], "low":[340.72],
+                "high":[345.60], "volume":[32_482_204]}]}
+        });
+        assert_eq!(regular_close(&row, now), Some((0, 341.54)));
+        assert_eq!(regular_close(&row, utc("2026-12-22T21:29:59Z")), None);
+        assert_eq!(regular_close(&row, utc("2026-12-23T21:30:00Z")), None);
+        for (path, bad) in [
+            ("/timestamp/0", json!(open - 86400)),
+            ("/indicators/quote/0/close/0", json!(342.)),
+            ("/meta/regularMarketVolume", json!(1)),
+            ("/meta/regularMarketPrice", json!(346.)),
+            ("/meta/regularMarketPrice", Value::Null),
+            ("/meta/regularMarketTime", json!(open)),
+            ("/meta/regularMarketTime", json!(open + 8 * 3600)),
+            ("/meta/dataGranularity", json!("5m")),
+        ] {
+            let mut invalid = row.clone();
+            *invalid.pointer_mut(path).unwrap() = bad;
+            assert_eq!(regular_close(&invalid, now), None, "{path}");
+        }
+        let mut early = row;
+        early["timestamp"][0] = json!(utc("2026-12-24T14:30:00Z").timestamp());
+        early["meta"]["regularMarketTime"] = json!(utc("2026-12-24T18:00:03Z").timestamp());
+        assert_eq!(
+            regular_close(&early, utc("2026-12-24T18:30:00Z")),
+            Some((0, 341.54))
+        );
+    }
+
+    #[test]
     fn an_overnight_timestamp_cannot_become_a_regular_open() {
         let end = utc("2026-12-07T14:30:00Z");
         let mut sample = payload(60, end.timestamp() as f64);
