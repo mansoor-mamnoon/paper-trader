@@ -172,6 +172,14 @@ mod tests {
             actions: vec![],
         };
         let price = |q: &Quote| reprice(&old, q, prior, day, prior);
+        // A new directory screen must match the current close, even if a stale
+        // capitalization feed exactly matches the prior close.
+        assert!(reprice(&old, &q, day, day, prior).is_none());
+        let current = Listing {
+            price: 110.,
+            ..old.clone()
+        };
+        assert!(reprice(&current, &q, day, day, prior).is_some());
         let row = price(&q).unwrap();
         assert_eq!(
             (row.price, row.volume, row.market_cap),

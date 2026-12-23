@@ -149,3 +149,63 @@ pub(super) fn listings(store: &Store, day: NaiveDate) -> Result<Vec<Listing>> {
     );
     Ok(rows)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn require_dated_directories_and_reject_funds_and_test_symbols() {
+        let day = "2026-12-22".parse().unwrap();
+        let body = "Symbol|Security Name|Test Issue|ETF\nA|Example Common Stock|N|N\nB|Test Common Stock|Y|N\nC|Tracker Common Stock|N|Y\nD|Example Preferred Stock|N|N\n";
+        assert!(directory(body, "Symbol", day).is_err());
+        let file = format!("{body}File Creation Time: 1222202621:31|||\n");
+        let names = directory(&file, "Symbol", day).unwrap();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names["A"], "Example Common Stock");
+        assert!(directory(&file, "ACT Symbol", day).is_err());
+        assert!(directory(&file, "Symbol", "2026-12-24".parse().unwrap()).is_err());
+    }
+
+    #[test]
+    fn match_registered_name_and_ticker_and_only_reuse_classification() {
+        let store = Store::open(":memory:").unwrap();
+        let old = Listing {
+            symbol: "ABC.B".into(),
+            name: "Example, Inc. Common Stock".into(),
+            price: 1.,
+            market_cap: 1.,
+            volume: 99.,
+            sector: "Health Care".into(),
+            industry: "Medical".into(),
+            ..Listing::default()
+        };
+        let renamed = Listing {
+            symbol: "NEW".into(),
+            ..old.clone()
+        };
+        store.save_universe("2026-12-11", &[old, renamed]).unwrap();
+        let names = BTreeMap::from([
+            ("ABC.B".into(), "Example Inc - Common Stock".into()),
+            ("NEW".into(), "Different Inc Common Stock".into()),
+        ]);
+        let csv = "Symbol,marketcap,price (USD)\nABC-B,7000000000,70\nNEW,9000000000,90\n";
+        let day = "2026-12-22".parse().unwrap();
+        let rows = join(&names, csv, &store, day).unwrap();
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(row.symbol, "ABC.B");
+        assert_eq!(row.sector, "Health Care");
+        assert_eq!((row.price, row.market_cap, row.volume), (70., 7e9, 0.));
+        assert!(join(&names, &format!("{csv}ABC.B,8000000000,80\n"), &store, day).is_err());
+        assert!(
+            join(
+                &names,
+                "Symbol,marketcap,price (USD)\nNEW,9000000000,90\n",
+                &store,
+                day
+            )
+            .is_err()
+        );
+    }
+}
