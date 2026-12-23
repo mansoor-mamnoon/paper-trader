@@ -422,18 +422,65 @@ pub fn parse_history(payload: &Value, open_day: chrono::NaiveDate) -> Result<Quo
     })
 }
 
+// Yahoo sometimes publishes a null final daily close even after the regular
+// session has settled. Only use the same response's regular-session print
+// when it agrees with the actual daily bar. Never use an extended-hours price.
+fn regular_close(result: &Value, now: DateTime<Utc>) -> Option<(usize, f64)> {
+    let meta = &result["meta"];
+    let times = result["timestamp"].as_array()?;
+    let i = times.len().checked_sub(1)?;
+    let row = &result["indicators"]["quote"][0];
+    if !row["close"].get(i)?.is_null()
+        || meta["dataGranularity"] != "1d"
+        || meta["exchangeTimezoneName"] != "America/New_York"
+    {
+        return None;
+    }
+    let settled = last_settled(now);
+    let day = settled.with_timezone(&New_York).date_naive();
+    let close = settled - chrono::Duration::minutes(i64::from(SESSION_SETTLED.1));
+    let printed = meta["regularMarketTime"].as_i64()?;
+    let price = meta["regularMarketPrice"].as_f64()?;
+    let volume = row["volume"][i].as_u64()?;
+    let low = row["low"][i].as_f64()?;
+    let high = row["high"][i].as_f64()?;
+    (times[i].as_i64()? == crate::execution::timestamp(day, 30)
+        && (close.timestamp()..=settled.timestamp()).contains(&printed)
+        && volume > 0
+        && meta["regularMarketVolume"].as_u64()? == volume
+        && low > 0.
+        && low <= high
+        && price > 0.
+        && (low - 0.005..=high + 0.005).contains(&price))
+    .then_some((i, price))
+}
+
 /// Two years of daily bars for a full prior-year signal.
 pub fn history(symbol: &str) -> Result<Quote> {
+    fetch_history(symbol).map(|(quote, _)| quote)
+}
+
+fn fetch_history(symbol: &str) -> Result<(Quote, bool)> {
     let ticker = http::encode(&symbol.replace('.', "-"));
     let url = format!(
         "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=2y&interval=1d&includePrePost=false&events=div%2Csplits"
     );
-    let payload: Value = serde_json::from_str(&http::get_retry(&url, Duration::from_secs(20), 2)?)?;
+    let mut payload: Value =
+        serde_json::from_str(&http::get_retry(&url, Duration::from_secs(20), 2)?)?;
     anyhow::ensure!(
         payload["chart"]["result"][0]["meta"]["symbol"] == symbol.replace('.', "-"),
         "ticker mismatch"
     );
-    parse_history(&payload, first_open_day(Utc::now()))
+    let now = Utc::now();
+    let result = &mut payload["chart"]["result"][0];
+    let recovered = regular_close(result, now);
+    if let Some((i, price)) = recovered {
+        result["indicators"]["quote"][0]["close"][i] = Value::from(price);
+    }
+    Ok((
+        parse_history(&payload, first_open_day(now))?,
+        recovered.is_some(),
+    ))
 }
 
 /// Histories for many symbols, four requests at a time. Failures are returned by symbol.
@@ -441,7 +488,7 @@ pub fn histories(
     symbols: &BTreeSet<String>,
 ) -> (BTreeMap<String, Quote>, BTreeMap<String, String>) {
     let queue = Mutex::new(symbols.iter().cloned().collect::<VecDeque<_>>());
-    let found = Mutex::new((BTreeMap::new(), BTreeMap::new()));
+    let found = Mutex::new((BTreeMap::new(), BTreeMap::new(), 0_usize));
     std::thread::scope(|scope| {
         for _ in 0..4 {
             scope.spawn(|| {
@@ -449,10 +496,11 @@ pub fn histories(
                     let Some(symbol) = queue.lock().unwrap().pop_front() else {
                         break;
                     };
-                    let outcome = history(&symbol);
+                    let outcome = fetch_history(&symbol);
                     let mut guard = found.lock().unwrap();
                     match outcome {
-                        Ok(quote) => {
+                        Ok((quote, recovered)) => {
+                            guard.2 += usize::from(recovered);
                             guard.0.insert(symbol, quote);
                         }
                         Err(error) => {
@@ -463,7 +511,13 @@ pub fn histories(
             });
         }
     });
-    found.into_inner().unwrap()
+    let (quotes, errors, recovered) = found.into_inner().unwrap();
+    if recovered > 0 {
+        crate::progress::log(&format!(
+            "Recovered {recovered} missing daily closes from validated Yahoo regular-session quotes"
+        ));
+    }
+    (quotes, errors)
 }
 
 #[cfg(test)]
