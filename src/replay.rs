@@ -247,6 +247,36 @@ mod tests {
     }
 
     #[test]
+    fn replay_needs_the_exact_settled_day_and_frozen_list() {
+        let store = crate::store::Store::open(":memory:").unwrap();
+        let mut state = store.load().unwrap();
+        let day = "2026-12-23";
+        state.last_at = chrono::DateTime::parse_from_rfc3339("2026-12-24T01:47:41Z")
+            .unwrap()
+            .timestamp() as f64;
+        state.decided_session = "2026-12-22".into();
+        store.save(&state).unwrap();
+        assert!(AsOf::from_settlement(&store, day).is_err());
+        let saved: Vec<_> = (0..500)
+            .map(|n| Listing {
+                symbol: format!("S{n}"),
+                ..Listing::default()
+            })
+            .collect();
+        store.save_universe(day, &saved).unwrap();
+        assert!(AsOf::from_settlement(&store, "2026-12-24").is_err());
+        let replay = AsOf::from_settlement(&store, day).unwrap();
+        assert!(replay.settled_replay());
+        assert_eq!(replay.wall_clock(), Some(state.last_at));
+        assert_eq!(replay.listings().unwrap(), saved);
+        assert!(replay.attention().0.is_empty());
+        assert!(!AsOf::new(state.last_at).settled_replay());
+        state.decided_session = day.into();
+        store.save(&state).unwrap();
+        assert!(AsOf::from_settlement(&store, day).is_err());
+    }
+
+    #[test]
     fn nothing_after_the_cutoff_survives() {
         let base = chrono::DateTime::parse_from_rfc3339("2026-12-11T14:30:00Z")
             .unwrap()
