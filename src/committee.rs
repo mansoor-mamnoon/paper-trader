@@ -719,6 +719,7 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
     }
     let mut plan = result.unwrap();
     plan.verdicts = history;
+    crate::verify::check_reviews(&plan)?;
     complete(brain, state, report, plan)
 }
 
@@ -1005,6 +1006,9 @@ pub(crate) fn complete(
         state.pending.len()
     );
     crate::verify::check_funding(&plan)?;
+    if crate::verify::has_reviews(&plan) {
+        crate::verify::check_reviews(&plan)?;
+    }
     r.plan = Some(plan);
     state.decided_session.clone_from(day);
     crate::verify::check_targets(state, report)
@@ -1126,6 +1130,109 @@ mod tests {
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].symbol, "Z");
+    }
+
+    /// Repeat the December mistakes through the whole vote. A sound second
+    /// opinion decides the outcome in either direction. Repeating the mistake
+    /// leaves the account unchanged.
+    #[test]
+    fn corrected_reviews_decide_a_fully_invested_book() {
+        for second in ["approve", "veto", "repeat"] {
+            let mut state = State {
+                cash: 0.,
+                ..State::default()
+            };
+            let mut report = Report {
+                day: "2026-12-24".into(),
+                ..Default::default()
+            };
+            let names = ["TGT", "H1", "H2", "H3", "H4", "H5", "H6", "H7", "MA"];
+            for s in names {
+                if s != "MA" {
+                    state.positions.insert(
+                        s.into(),
+                        Position {
+                            symbol: s.into(),
+                            market_value: 125.,
+                            quantity: 1.,
+                            ..Default::default()
+                        },
+                    );
+                }
+                report.cards.push(Card {
+                    symbol: s.into(),
+                    sector: s.into(),
+                    facts: Facts {
+                        session_dates: vec![report.day.clone()],
+                        price: 20.,
+                        change_5d: Some(1.),
+                        change_20d: Some(2.),
+                        ..Default::default()
+                    },
+                    rebuttal: Some(Rebuttal::default()),
+                    ..Default::default()
+                });
+                report.research.forecasts.insert(
+                    s.into(),
+                    Forecast {
+                        beat_spy_pct: 55,
+                        // MA beats TGT by 10 bp after the 40 bp round trip.
+                        excess_bps: if s == "TGT" { 70 } else { 120 },
+                        downside_bps: 300,
+                        quality: false,
+                        thesis: "test".into(),
+                        invalidation: "test".into(),
+                    },
+                );
+            }
+            let model = Scripted::new(move |role, subject, user, _| {
+                if role == Agent::Manager {
+                    return Ok(json!({"choices":names.map(|s| json!({
+                        "symbol":s,"sleeve":if s=="MA" {"momentum"} else {"retained"},
+                        "weight_units":if s=="MA" {500} else {1250},"replaces":"","reason":"plan"
+                    }))}));
+                }
+                let again = user.contains("Review correction") && second != "repeat";
+                let approve = again && second == "approve";
+                Ok(match subject {
+                    "reductions" => {
+                        assert!(user.contains("\"net_advantage_bps\":10.0"));
+                        json!({"TGT":{"approve":approve,"basis":if approve {"rotation"} else {"hold"},
+                            "reason":if again {"Compared directly with the purchase."} else {"Only 10 bp after costs, below the 40 bp round-trip cost."}}})
+                    }
+                    "purchases" => json!({"MA":{"approve":approve,"basis":"trend",
+                        "reason":if again {"Judged on relative strength."} else {"No fresh company-specific catalyst."}}}),
+                    _ => json!({"reason":"Hold"}),
+                })
+            });
+            vote(&model, &mut state, &mut report).unwrap();
+            let plan = report.research.plan.unwrap();
+            assert_eq!(plan.verdicts.len(), 2);
+            assert!(plan.verdicts.iter().all(|v| v.correction.is_some()));
+            if second == "approve" {
+                assert_eq!(state.pending.len(), 2);
+                assert_eq!(state.pending["TGT"].side, "SELL");
+                assert_eq!(state.pending["MA"].side, "BUY");
+                assert_eq!(plan.turnover().purchases_bps, plan.turnover().sales_bps);
+                let refused = |edit: &dyn Fn(&mut Plan)| {
+                    let mut bad = plan.clone();
+                    edit(&mut bad);
+                    assert!(crate::verify::check_reviews(&bad).is_err());
+                };
+                refused(&|p| p.verdicts.clear());
+                refused(&|p| p.verdicts[0].approve = false);
+                refused(&|p| p.verdicts[1].to_bps -= 1);
+                refused(&|p| p.verdicts[1].sleeve = "event".into());
+                refused(&|p| p.verdicts[1].basis = "invalid".into());
+            } else {
+                assert!(state.pending.is_empty());
+                assert_eq!(plan.blocks.len(), 2);
+                assert_eq!(
+                    plan.verdicts.iter().all(|v| v.basis == "invalid"),
+                    second == "repeat"
+                );
+            }
+        }
     }
 
     #[test]

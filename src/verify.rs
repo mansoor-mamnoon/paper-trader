@@ -379,6 +379,47 @@ pub(crate) fn check_funding(plan: &crate::portfolio::Plan) -> Result<()> {
     Ok(())
 }
 
+/// Ballots from before structured reviews only recorded prose and vetoes.
+/// A cash pass on such a ballot still has no verdicts for its first trades.
+pub(crate) fn has_reviews(plan: &crate::portfolio::Plan) -> bool {
+    plan.verdicts.iter().any(|v| v.stage != "cash")
+}
+
+/// Every discretionary order needs a valid approval of that direction. Buys
+/// can never exceed a size the reviewer approved. Caps need no permission.
+pub(crate) fn check_reviews(plan: &crate::portfolio::Plan) -> Result<()> {
+    ensure!(
+        plan.verdicts
+            .iter()
+            .all(|v| !v.reason.trim().is_empty() && (v.basis != "invalid" || !v.approve)),
+        "invalid review counted as approval"
+    );
+    for t in &plan.targets {
+        let s = &t.choice.symbol;
+        let buy = t.target_bps > t.current_bps;
+        let sale = t.action == "EXIT" || t.choice.desired_bps < t.current_bps.min(NAME);
+        if !buy && !sale {
+            continue;
+        }
+        ensure!(
+            !plan.blocks.contains_key(s)
+                && plan.verdicts.iter().any(|v| {
+                    &v.symbol == s
+                        && v.approve
+                        && if buy {
+                            v.stage != "reductions"
+                                && v.sleeve == t.choice.sleeve
+                                && t.target_bps <= v.to_bps
+                        } else {
+                            v.stage == "reductions"
+                        }
+                }),
+            "no approving review for {s}"
+        );
+    }
+    Ok(())
+}
+
 pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> Result<Value> {
     let db = read(path)?;
     let state = db.load()?;
@@ -389,7 +430,11 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
         "session mismatch"
     );
     check_targets(&state, &r)?;
-    check_funding(r.research.plan.as_ref().context("missing plan")?)?;
+    let plan = r.research.plan.as_ref().context("missing plan")?;
+    check_funding(plan)?;
+    if has_reviews(plan) {
+        check_reviews(plan)?;
+    }
     let calls = db.calls(&day)?;
     let mut providers = BTreeMap::new();
     for a in Agent::ALL {
