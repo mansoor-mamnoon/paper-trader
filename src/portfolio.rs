@@ -31,6 +31,20 @@ pub struct Target {
     pub action: String,
 }
 
+/// The review history survives later votes and sizing changes.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Verdict {
+    pub symbol: String,
+    pub stage: String,
+    pub sleeve: String,
+    pub from_bps: u32,
+    pub to_bps: u32,
+    pub approve: bool,
+    pub basis: String,
+    pub reason: String,
+    pub correction: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Plan {
@@ -42,6 +56,7 @@ pub struct Plan {
     pub due_bps: u32,
     pub constraints: Vec<String>,
     pub review: String,
+    pub verdicts: Vec<Verdict>,
     pub requested_bps: Option<u32>,
     /// Relative manager preferences, before limits and review. Older ballots
     /// only stored the sum of the absolute requests.

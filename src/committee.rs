@@ -458,6 +458,7 @@ fn review_book(plan: &Plan) -> Result<String> {
         t.choice.reason.clear();
     }
     blind.review.clear();
+    blind.verdicts.clear();
     Ok(serde_json::to_string(&blind)?)
 }
 
