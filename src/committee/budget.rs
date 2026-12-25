@@ -211,7 +211,20 @@ mod tests {
                 .iter()
                 .filter(|t| t.action == "OPEN")
                 .collect();
-            assert_eq!(buys.len(), 2);
+            // Matches the sized orders sent for review when replaying the
+            // original manager responses on the two read-only databases.
+            assert_eq!(
+                buys.iter()
+                    .map(|t| (t.choice.symbol.as_str(), t.target_bps))
+                    .collect::<Vec<_>>(),
+                [[("AVGO", 402), ("NVDA", 251)], [("MA", 462), ("MSFT", 136)]][day]
+            );
+            let frozen = proposal
+                .funding_trims
+                .keys()
+                .map(|s| (s.clone(), "veto".into()))
+                .collect();
+            assert_eq!(size(frozen, Some(&proposal)).turnover().purchases_bps, 0);
             assert_eq!(proposal.cash_bps, 0);
             assert_eq!(
                 proposal.targets.iter().map(|t| t.target_bps).sum::<u32>(),
@@ -235,6 +248,22 @@ mod tests {
                 );
             }
             assert_eq!(size(blocked, Some(&proposal)).turnover().sales_bps, 0);
+            for s in state.positions.keys() {
+                research.forecasts.get_mut(s).unwrap().excess_bps = 80;
+            }
+            // The existing forecast plus round-trip costs now exactly
+            // equals the purchase forecast. No discretionary edge remains.
+            let tied = reconcile(
+                &state,
+                &research,
+                &choices,
+                &sectors,
+                &permissions,
+                &BTreeMap::new(),
+                None,
+            );
+            assert!(tied.funding_trims.is_empty());
+            assert_eq!(tied.turnover().sales_bps, 0);
         }
     }
 }
