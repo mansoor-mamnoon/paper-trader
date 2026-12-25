@@ -112,7 +112,7 @@ impl Remote {
                 .to_string(),
             key: key.trim().to_string(),
             model: var("PAPER_TRADER_API_MODEL")
-                .unwrap_or_else(|| "thinkingmachines/inkling-2-small".into()),
+                .unwrap_or_else(|| "nvidia/nemotron-3.5-super-vl-120b-a12b".into()),
             rpm: var("PAPER_TRADER_API_RPM")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(20)
