@@ -36,6 +36,15 @@ impl Brain for Recorded<'_> {
         ensure!(call["agent"] == agent.name() && call["subject"] == subject && call["ok"] == true);
         let mut answer = call["response"].clone();
         if agent == Agent::Reviewer && subject == "cash" {
+            // Archived votes predate the basis field and declined everything.
+            // Only their outcome matters to this allocation test.
+            for vote in answer
+                .as_object_mut()
+                .context("invalid archived vote")?
+                .values_mut()
+            {
+                *vote = json!({"approve":false,"basis":"downside","reason":"Archived veto."});
+            }
             ensure!(schema["required"] == json!(["ABBV", "GILD", "KO", "MPC", "TGT"]));
             let increases: Vec<Value> = serde_json::from_str(
                 user.rsplit_once("\nIncreases ")
@@ -51,7 +60,7 @@ impl Brain for Recorded<'_> {
             }
             for (s, approve) in ["MPC", "TGT"].into_iter().zip(self.approve) {
                 ensure!(answer.get(s).is_none());
-                answer[s] = json!({"approve":approve,"reason":"Synthetic decision for the cash allocation test."});
+                answer[s] = json!({"approve":approve,"basis":"downside","reason":"Synthetic decision for the cash allocation test."});
             }
         }
         Ok(answer)
