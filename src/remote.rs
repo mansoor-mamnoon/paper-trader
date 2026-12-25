@@ -192,6 +192,12 @@ impl Remote {
             body["chat_template_kwargs"] =
                 json!({"thinking_mode": "chat", "enable_thinking": false});
         }
+        if matches!(
+            self.model.as_str(),
+            "nvidia/nemotron-3.5-super-vl-120b-a12b" | "nvidia/nemotron-3.5-lightning-30b-a3b"
+        ) {
+            body["chat_template_kwargs"] = json!({"enable_thinking": false});
+        }
         if self.model == "nvidia/nemotron-3-ultra-550b-a55b" {
             // Strict JSON tasks need answer tokens; the previous default spent the
             // entire 2,500-token budget on hidden reasoning and forced local fallback.
@@ -444,6 +450,8 @@ mod tests {
         for model in [
             "deepseek-ai/deepseek-v4.1-flash",
             "nvidia/nemotron-3-ultra-550b-a55b",
+            "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
         ] {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let address = listener.local_addr().unwrap();
@@ -482,7 +490,7 @@ mod tests {
             assert_eq!(body["stream"], false);
             if model.starts_with("deepseek") {
                 assert_eq!(body["chat_template_kwargs"]["thinking_mode"], "chat");
-            } else {
+            } else if model.contains("ultra") {
                 assert_eq!(body["chat_template_kwargs"]["force_nonempty_content"], true);
                 assert!(body["chat_template_kwargs"].get("thinking_mode").is_none());
             }
