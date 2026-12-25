@@ -2700,7 +2700,7 @@ mod tests {
                 let mut answer = json!({});
                 for name in schema["required"].as_array().unwrap() {
                     answer[name.as_str().unwrap()] =
-                        json!({"approve":true,"reason":"Confirmed trade"});
+                        json!({"approve":true,"basis":"trend","reason":"Confirmed trade"});
                 }
                 Ok(answer)
             }

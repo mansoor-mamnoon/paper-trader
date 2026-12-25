@@ -166,7 +166,7 @@ impl Yields {
         None
     }
 
-    fn findings(
+    pub(crate) fn findings(
         &self,
         role: Agent,
         subject: &str,

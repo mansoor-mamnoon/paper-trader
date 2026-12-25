@@ -10,7 +10,7 @@ pub(crate) struct Rotation {
     purchase_bps: u32,
     purchase_forecast_bps: f64,
     round_trip_bps: i32,
-    net_advantage_bps: BTreeMap<String, f64>,
+    pub(super) net_advantage_bps: BTreeMap<String, f64>,
 }
 
 pub(crate) fn compare(
