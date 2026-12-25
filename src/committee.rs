@@ -1,4 +1,5 @@
 //! Daily whole-book ballot and independent review. Model outputs are proposals.
+mod budget;
 pub(crate) mod rotation;
 use crate::{
     agents::{self, Card},
@@ -369,7 +370,27 @@ fn reconcile(
             safe.push(c);
         }
         add.retain(|s| !frozen.contains_key(s));
-        let mut plan = portfolio::allocate(state, safe, sectors, &add);
+        // Missing instructions never authorize a funding cut.
+        let flexible = choices
+            .iter()
+            .filter(|c| !frozen.contains_key(&c.symbol))
+            .map(|c| c.symbol.clone())
+            .collect();
+        for s in state
+            .positions
+            .keys()
+            .filter(|s| !choices.iter().any(|c| &c.symbol == *s))
+        {
+            safe.push(retained(
+                state,
+                s,
+                "Omitted holding. Apply mandatory limits only.".into(),
+            ));
+        }
+        let mut plan =
+            portfolio::allocate_with(state, safe, sectors, &add, |plan, keep, increases| {
+                budget::fund(plan, keep, increases, r, &flexible, reviewed);
+            });
         let mut retry = false;
         for s in pairs.values() {
             if !frozen.contains_key(s)
@@ -607,17 +628,12 @@ pub(crate) fn vote(brain: &dyn Brain, state: &mut State, report: &mut Report) ->
             .filter(|s| !seen.contains(*s))
             .cloned()
             .collect();
-        for s in &omitted {
-            choices.push(retained(
-                state,
-                s,
-                "Omitted holding. Apply mandatory limits only.".into(),
-            ));
-        }
         let proposal = reconcile(state, r, &choices, &sectors, &permitted, &blocks, None);
         let earlier = blocks.len();
-        let (review_summary, rotations) =
+        let (review_summary, mut rotations) =
             review_changes(brain, &yields, &brief, r, &proposal, &mut blocks)?;
+        // A funding trim is always contingent, even if a reviewer calls it risk.
+        rotations.extend(proposal.funding_trims.keys().cloned());
         // Blocking a sale can shrink other buys, changing the economics
         // of the remaining rotations. Recompute until no new veto appears.
         let mut plan = loop {
