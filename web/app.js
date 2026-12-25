@@ -441,7 +441,7 @@ function budget(p) {
     ${p.due_bps ? `<span>${weight(p.due_bps)} dividends due</span>` : ""}</div>
     ${funding ? `<p class="small">Proposed trims to fund buys · ${funding}</p>` : ""}
     <details><summary>Compare model preferences and reviewed targets</summary>
-    <p class="small muted">The manager expressed preferences in units. A preference of 100 units allows up to 1% of equity. The initial proposal sent to review allocated ${weight(p.requested_bps)} to stocks. A separate cash review can increase final targets.</p>
+    <p class="small muted">The last manager vote expressed preferences in units. A preference of 100 units allows up to 1% of equity. That vote sent a proposal to review with ${weight(p.requested_bps)} to stocks. A separate cash review can increase final targets.</p>
     <div class="scroll">${table(["Stock ", "Held", "Units", "Target", "Review"], rows)}</div>
     <p class="small muted">Funding trims depend on approved buys. The order list shows what is pending for the next session.</p></details>`;
 }
