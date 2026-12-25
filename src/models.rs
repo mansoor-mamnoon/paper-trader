@@ -121,7 +121,9 @@ pub const MODELS: [ModelSpec; 6] = [
         sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
         bytes: 5_680_522_464,
         license: "Apache-2.0",
-        ctx: 12288,
+        // The full manager and reviewer dossiers have exceeded 34k tokens.
+        // Keep the entire evidence set and room for a structured answer.
+        ctx: 65_536,
         reasoning_budget: 0,
         template: "",
     },
@@ -233,6 +235,16 @@ mod tests {
             );
             // One model at a time must fit in the runner's 16 GB with room for the context.
             assert!(m.bytes < 12_500_000_000, "{}", m.id);
+        }
+    }
+
+    #[test]
+    fn fallback_has_room_for_full_portfolio_questions_and_replies() {
+        // Largest recorded hosted brief on Dec 21 and local rejection on Dec 24.
+        for agent in [Agent::Manager, Agent::Reviewer] {
+            for prompt in [34_940, 25_986] {
+                assert!(default_for(agent).ctx >= prompt + 4096);
+            }
         }
     }
 
