@@ -1,0 +1,28 @@
+name: Ping hosted models
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        type: string
+        description: Space-separated model IDs, strongest first
+        default: >-
+          moonshotai/kimi-k3.1-pro stepfun-ai/step-5-preview minimaxai/minimax-m3.1-flash
+          thinkingmachines/inkling-2-small z-ai/glm-5.3-flash qwen/qwen4-35b-a3b
+          thinkingmachines/inkling-2-mini nvidia/nemotron-3-ultra-550b-a55b
+          nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3.5-lightning-30b-a3b
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Send one small request to each model
+        env:
+          PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
+          MODELS: ${{ inputs.models }}
+        run: python3 scripts/ping_models.py $MODELS
