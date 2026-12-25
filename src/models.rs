@@ -51,6 +51,12 @@ impl Agent {
         }
     }
 
+    /// The few whole-book questions that pick sectors and trades. They go to
+    /// the strongest free models. The daily allowance is too small for the rest.
+    pub fn decides(self) -> bool {
+        matches!(self, Agent::Strategist | Agent::Manager | Agent::Reviewer)
+    }
+
     /// What the agent does, for the dashboard.
     pub fn job(self) -> &'static str {
         match self {

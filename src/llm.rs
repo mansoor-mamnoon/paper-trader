@@ -244,6 +244,8 @@ pub struct LocalBrain {
     events: Mutex<Vec<ModelEvent>>,
     /// A larger hosted model asked first, when one is configured.
     remote: Option<crate::remote::Remote>,
+    /// Free models offered the few questions that decide trades.
+    decisions: Vec<crate::remote::Remote>,
     /// One local server can answer only one question at a time.
     local: Mutex<()>,
 }
@@ -287,6 +289,7 @@ impl LocalBrain {
             calls: Mutex::new(Vec::new()),
             events: Mutex::new(Vec::new()),
             remote: crate::remote::Remote::from_env(),
+            decisions: crate::remote::Remote::decisions(),
             local: Mutex::new(()),
         })
     }
@@ -524,7 +527,27 @@ impl Brain for LocalBrain {
         // The hosted model answers first. If it fails, the local model answers instead.
         let mut model = spec.id.to_string();
         let mut outcome = None;
-        if let Some(remote) = self.remote.as_ref().filter(|r| r.usable()) {
+        if agent.decides() && self.decisions.iter().any(crate::remote::Remote::usable) {
+            let label = format!("{} {subject}", agent.name());
+            match crate::remote::Remote::ask_pool(&self.decisions, &label, system, user, schema) {
+                Ok((route, answer)) => {
+                    model.clone_from(&route.model);
+                    outcome = Some(Ok(answer));
+                }
+                Err(error) => {
+                    progress::log(&format!("{label}: {error}; asking the research model"));
+                    self.events.lock().unwrap().push(ModelEvent {
+                        kind: "fallback".into(),
+                        model: "OpenRouter free pool".into(),
+                        seconds: started.elapsed().as_secs_f64(),
+                        detail: format!("{label}: {error}"),
+                    });
+                }
+            }
+        }
+        if outcome.is_none()
+            && let Some(remote) = self.remote.as_ref().filter(|r| r.usable())
+        {
             match remote.ask_named(&format!("{} {subject}", agent.name()), system, user, schema) {
                 Ok(answer) => {
                     model.clone_from(&remote.model);
@@ -584,6 +607,16 @@ impl Brain for LocalBrain {
     }
 
     fn model_name(&self, agent: Agent) -> String {
+        if agent.decides() && !self.decisions.is_empty() {
+            let pool = self.decisions.iter().map(|r| r.model.as_str());
+            return format!(
+                "{} (OpenRouter free pool), then {}",
+                pool.collect::<Vec<_>>().join(", "),
+                self.remote
+                    .as_ref()
+                    .map_or(model_for(agent).name, |r| r.model.as_str())
+            );
+        }
         match &self.remote {
             Some(remote) => format!(
                 "{} (hosted), {} as fallback",
@@ -641,6 +674,7 @@ mod tests {
             calls: Mutex::new(Vec::new()),
             events: Mutex::new(Vec::new()),
             remote: None,
+            decisions: vec![],
             local: Mutex::new(()),
         };
         let error = brain
