@@ -1,0 +1,144 @@
+[
+  {
+    "day": "2026-12-23",
+    "workflow": 51720743364,
+    "isolated": true,
+    "reviews": [
+      {
+        "symbol": "TGT",
+        "action": "TRIM",
+        "from_bps": 1403,
+        "to_bps": 1104,
+        "sleeve": "retained",
+        "verdict": {
+          "approve": false,
+          "reason": "The net advantage of switching to NVDA and DIS is only 10 bp after costs, below the 40 bp round-trip cost, and the holiday sales headline is sector-wide rather than Target-specific.",
+          "basis": "hold"
+        }
+      },
+      {
+        "symbol": "GILD",
+        "action": "TRIM",
+        "from_bps": 1184,
+        "to_bps": 935,
+        "sleeve": "retained",
+        "verdict": {
+          "approve": false,
+          "reason": "The net advantage of switching to NVDA and DIS is 80 bp after costs, but the Zenddmya FDA approval is a concrete verified catalyst and the quarterly earnings decline alone does not break the thesis.",
+          "basis": "hold"
+        }
+      },
+      {
+        "symbol": "ABBV",
+        "action": "TRIM",
+        "from_bps": 1087,
+        "to_bps": 861,
+        "sleeve": "retained",
+        "verdict": {
+          "approve": false,
+          "reason": "The net advantage of switching to NVDA and DIS is 200 bp after costs, but the Raynovent obesity deal is a concrete verified catalyst and the prior-year net income comparison alone does not break the thesis.",
+          "basis": "hold"
+        }
+      },
+      {
+        "symbol": "NVDA",
+        "action": "OPEN",
+        "from_bps": 0,
+        "to_bps": 387,
+        "sleeve": "quality",
+        "verdict": {
+          "approve": false,
+          "reason": "The SpaceX chip purchase is unconfirmed and priced in, while NVDA's quality thesis alone cannot justify opening a 387 bp position given its 2500 bp downside and weak momentum signals."
+        }
+      },
+      {
+        "symbol": "DIS",
+        "action": "OPEN",
+        "from_bps": 0,
+        "to_bps": 387,
+        "sleeve": "quality",
+        "verdict": {
+          "approve": false,
+          "reason": "Analyst upgrades are opinions rather than verified business demand, the stock is at its three-month high on light volume, and the catalyst is weakened, so opening a 387 bp quality position is not supported."
+        }
+      }
+    ]
+  },
+  {
+    "day": "2026-12-24",
+    "workflow": 51720746370,
+    "isolated": false,
+    "reviews": [
+      {
+        "symbol": "ABBV",
+        "action": "TRIM",
+        "from_bps": 1088,
+        "to_bps": 923,
+        "sleeve": "retained",
+        "verdict": {
+          "approve": false,
+          "reason": "The Raynovent obesity deal is real but already priced in after a 2.7% five-session gain on light volume, and the low earnings yield alone does not break the recurring profit thesis.",
+          "basis": "hold"
+        }
+      },
+      {
+        "symbol": "GILD",
+        "action": "TRIM",
+        "from_bps": 1188,
+        "to_bps": 1007,
+        "sleeve": "retained",
+        "verdict": {
+          "approve": false,
+          "reason": "Zenddmya FDA approval is real but largely priced in after a 5.7% five-session gain on light volume, and quarterly margin pressure alone does not invalidate the oncology and HIV franchise.",
+          "basis": "hold"
+        }
+      },
+      {
+        "symbol": "MPC",
+        "action": "TRIM",
+        "from_bps": 1492,
+        "to_bps": 1260,
+        "sleeve": "retained",
+        "verdict": {
+          "approve": false,
+          "reason": "No fresh catalyst supports selling, and the sharp Q3 net income recovery plus strong operating cash yield means broad energy weakness alone is not a specific downside reason to cut.",
+          "basis": "hold"
+        }
+      },
+      {
+        "symbol": "PANW",
+        "action": "TRIM",
+        "from_bps": 903,
+        "to_bps": 769,
+        "sleeve": "retained",
+        "verdict": {
+          "approve": false,
+          "reason": "The AI-timeline encryption headline is old news after a 40.7% twenty-session rally at the three-month high, but extremely low profitability alone does not break the revenue momentum case without a specific risk event.",
+          "basis": "hold"
+        }
+      },
+      {
+        "symbol": "MA",
+        "action": "OPEN",
+        "from_bps": 0,
+        "to_bps": 550,
+        "sleeve": "quality",
+        "verdict": {
+          "approve": false,
+          "reason": "Mastercard's quality case is intact, but its event catalyst is weakened as priced-in sector spending news, and opening a 550 bp position adds cost without a fresh company-specific catalyst."
+        }
+      },
+      {
+        "symbol": "MSFT",
+        "action": "OPEN",
+        "from_bps": 0,
+        "to_bps": 162,
+        "sleeve": "quality",
+        "verdict": {
+          "approve": false,
+          "reason": "Microsoft's quality thesis is intact, but its demand headline is broken due to missing evidence, so opening a 162 bp position lacks a valid catalyst and adds unnecessary cost."
+        }
+      }
+    ]
+  }
+]

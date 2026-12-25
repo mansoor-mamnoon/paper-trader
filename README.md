@@ -22,6 +22,8 @@ Light bars show held weights. Dark bars show the reviewed plan for the next regu
 
 The dashboard’s **Compare model preferences and reviewed targets** table shows each stock’s current weight, the manager’s sizing preference and the final target. The manager works with one budget that includes existing holdings. If cash runs short, qualifying purchases can share funding with partial trims of flexible holdings. Each trim depends on a better forecast after trading costs and approval of both sides. [See how the desk sizes orders](docs/PORTFOLIO.md#one-budget-for-the-whole-portfolio).
 
+[December 23 and 24 allocation audit](docs/BUDGET-2026-12-24.md) · The new sizing rule gave the reviewer funded purchases totaling 7.74% and 7.12% of equity on the two full reruns. It vetoed all changes. The audit separates the historical replay from the account decision and explains two problems with the reviewer’s reasoning.
+
 The December 14 plan illustrates two checks. A [review of transaction filings](docs/TRANSACTIONS.md) found that Lantheus shareholders could receive a contingent right the simulator cannot carry. The approved LNTH purchase was marked for expiry. Victory Capital is the buyer in a separate transaction and remains eligible. At unchanged prices the desk would fill 10 of 11 orders and invest 93.53% of the account. The [switching cost comparison](docs/PORTFOLIO.md#does-a-switch-cover-costs) also flags the PANW trim. The agent forecasts alone fall 9.9 basis points short of covering the cost of switching into the proposed purchase mix.
 
 ## Does it beat the benchmark?
