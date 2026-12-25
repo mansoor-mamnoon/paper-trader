@@ -13,6 +13,9 @@ pub const TOTAL: u32 = 10000;
 pub struct Choice {
     pub symbol: String,
     pub sleeve: String,
+    // Model input is a sizing preference. Only the funded ceiling in basis
+    // points is serialized on a reviewed order.
+    #[serde(alias = "weight_units")]
     pub desired_bps: u32,
     pub reason: String,
     /// Which holding this candidate would replace, if any.

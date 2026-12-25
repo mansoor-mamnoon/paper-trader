@@ -2692,7 +2692,7 @@ mod tests {
                     .as_array()
                     .unwrap();
                 Ok(
-                    json!({"choices": rows.iter().map(|s|json!({"symbol":s,"sleeve":"momentum","desired_bps":834,"reason":"Momentum","replaces":""})).collect::<Vec<_>>(),"note":"Diversified"}),
+                    json!({"choices": rows.iter().map(|s|json!({"symbol":s,"sleeve":"momentum","weight_units":834,"reason":"Momentum","replaces":""})).collect::<Vec<_>>(),"note":"Diversified"}),
                 )
             }
             Agent::Reviewer if subject == "holds" => Ok(json!({"reason":"No changes"})),

@@ -75,7 +75,7 @@ pub(super) fn fund(
         shortage
     } else {
         // Split the shortage in proportion to flexible capital and demand.
-        (shortage * pool + (pool + demand) / 2) / (pool + demand)
+        (shortage * pool + u32::midpoint(pool, demand)) / (pool + demand)
     };
     for (i, cut) in cuts(capacity, needed).into_iter().enumerate() {
         if cut == 0 {
