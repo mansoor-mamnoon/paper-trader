@@ -214,7 +214,7 @@ pub(crate) fn summary(db: &Store, before: &str) -> Result<Value> {
             .filter_map(|w| scores.get(&w.days[0].to_string()))
             .collect::<Vec<_>>();
         let n = values.len();
-        let mean = |sum: f64| (n > 0).then(|| sum / n as f64);
+        let mean = |sum: f64| (n > 0).then_some(sum / n as f64);
         json!({"due":due.len(),"scored":n,
                "mean_daily_vs_frozen":mean(values.iter().map(|r|r.0).sum()),
                "mean_turnover":mean(values.iter().map(|r|r.1).sum()),

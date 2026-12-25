@@ -291,7 +291,7 @@ impl Quote {
             .take(60)
             .map(|b| b.close)
             .fold(0.0, f64::max);
-        (high > 0.0).then(|| (1.0 - last / high) * 100.0)
+        (high > 0.0).then_some((1.0 - last / high) * 100.0)
     }
 
     pub fn is_stock(&self) -> bool {

@@ -44,7 +44,7 @@ pub struct Valuation {
 
 impl Financials {
     pub fn valuation(&self, cap: f64) -> Option<Valuation> {
-        (cap.is_finite() && cap > 0.).then(|| Valuation {
+        (cap.is_finite() && cap > 0.).then_some(Valuation {
             fiscal_year_end: self.period,
             observed_market_cap_usd: cap,
             annual_earnings_yield_pct: self.net_income_usd * 100. / cap,
