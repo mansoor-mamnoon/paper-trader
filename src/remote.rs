@@ -33,9 +33,23 @@ pub struct Remote {
     strict: AtomicBool,
     recent: Mutex<VecDeque<(Instant, u64)>>,
     failures: AtomicU32,
-    /// Questions and requests tried before the next route takes over.
-    tries: (u32, u32),
+    /// Shared free capacity. A busy reply moves on to the next model at once.
+    pooled: bool,
 }
+
+/// Upstream free capacity is taken. These refusals do not use the allowance.
+#[derive(Debug)]
+struct Busy;
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("free capacity is busy")
+    }
+}
+impl std::error::Error for Busy {}
+
+/// About ten minutes of rounds before a decision moves to the next provider.
+const ROUNDS: u32 = 30;
+const PAUSE: Duration = Duration::from_secs(20);
 
 const OPENROUTER: &str = "https://openrouter.ai/api/v1";
 /// Free models for the few calls that decide trades, strongest first.
@@ -151,13 +165,12 @@ impl Remote {
             strict: AtomicBool::new(true),
             recent: Mutex::new(VecDeque::new()),
             failures: AtomicU32::new(0),
-            tries: (2, 4),
+            pooled: false,
         })
     }
 
     /// Free OpenRouter models for the roles that decide trades. Empty without
-    /// `OPENROUTER_API_KEY`. The free tier allows about 50 requests a day and
-    /// counts failures, so each model gets few retries.
+    /// `OPENROUTER_API_KEY`. The free tier allows 50 answered requests a day.
     pub fn decisions() -> Vec<Self> {
         let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
         let Some(key) = var("OPENROUTER_API_KEY") else {
@@ -188,7 +201,7 @@ impl Remote {
                 strict: AtomicBool::new(true),
                 recent: Mutex::new(VecDeque::new()),
                 failures: AtomicU32::new(0),
-                tries: (1, 2),
+                pooled: true,
             })
             .collect()
     }
@@ -392,6 +405,14 @@ impl Remote {
                         },
                     ));
                 }
+                429 if self.pooled => {
+                    // The daily allowance cannot recover during this run.
+                    if text.contains("free-models-per-day") {
+                        self.failures.store(MAX_FAILURES, Ordering::Relaxed);
+                        return Err(refusal(status, &text));
+                    }
+                    return Err(Busy.into());
+                }
                 429 => {
                     std::thread::sleep(Duration::from_secs(20));
                 }
@@ -418,6 +439,58 @@ impl Remote {
         self.attempt(system, user, schema, question, 1, 1)
     }
 
+    /// Offer a question to each free model in order, then wait and go round
+    /// again while they are busy. Running out of rounds closes the pool, so
+    /// later questions in the same run do not wait again.
+    pub fn ask_pool<'a>(
+        pool: &'a [Remote],
+        label: &str,
+        system: &str,
+        user: &str,
+        schema: &Value,
+    ) -> Result<(&'a Remote, (Value, String, Stats))> {
+        Self::rounds(pool, label, (system, user, schema), ROUNDS, PAUSE)
+    }
+
+    fn rounds<'a>(
+        pool: &'a [Remote],
+        label: &str,
+        (system, user, schema): (&str, &str, &Value),
+        rounds: u32,
+        pause: Duration,
+    ) -> Result<(&'a Remote, (Value, String, Stats))> {
+        let question = NEXT_QUESTION.fetch_add(1, Ordering::Relaxed);
+        progress::log(&format!("hosted #{question}: {label}"));
+        for round in 1..=rounds {
+            if round > 1 {
+                std::thread::sleep(pause);
+            }
+            for remote in pool.iter().filter(|r| r.usable()) {
+                match remote.attempt(system, user, schema, question, round, 2) {
+                    Ok(answer) => {
+                        remote.failures.store(0, Ordering::Relaxed);
+                        return Ok((remote, answer));
+                    }
+                    Err(error) if error.is::<Busy>() => {}
+                    Err(error) => {
+                        remote.failures.fetch_add(1, Ordering::Relaxed);
+                        progress::log(&format!(
+                            "hosted #{question}: {} failed: {error}",
+                            remote.model
+                        ));
+                    }
+                }
+            }
+            if !pool.iter().any(Self::usable) {
+                bail!("no free model is usable");
+            }
+        }
+        for remote in pool {
+            remote.failures.store(MAX_FAILURES, Ordering::Relaxed);
+        }
+        bail!("free models stayed busy for {rounds} rounds")
+    }
+
     /// Ask the hosted model, trying twice. Three failed questions in a row switch it off
     /// for the rest of the run.
     pub fn ask(&self, system: &str, user: &str, schema: &Value) -> Result<(Value, String, Stats)> {
@@ -435,16 +508,15 @@ impl Remote {
         let mut last = anyhow!("no attempt made");
         let question = NEXT_QUESTION.fetch_add(1, Ordering::Relaxed);
         progress::log(&format!("hosted #{question}: {label}"));
-        for attempt in 1..=self.tries.0 {
-            match self.attempt(system, user, schema, question, attempt, self.tries.1) {
+        for attempt in 1..=2 {
+            match self.attempt(system, user, schema, question, attempt, 4) {
                 Ok(answer) => {
                     self.failures.store(0, Ordering::Relaxed);
                     return Ok(answer);
                 }
                 Err(error) => {
                     progress::log(&format!(
-                        "hosted #{question}: attempt {attempt}/{} failed: {error}",
-                        self.tries.0
+                        "hosted #{question}: attempt {attempt}/2 failed: {error}",
                     ));
                     last = error;
                 }
@@ -470,7 +542,7 @@ mod tests {
             strict: AtomicBool::new(true),
             recent: Mutex::new(VecDeque::new()),
             failures: AtomicU32::new(0),
-            tries: (2, 4),
+            pooled: false,
         }
     }
 
@@ -481,11 +553,7 @@ mod tests {
             routes.iter().map(|r| r.model.as_str()).collect::<Vec<_>>(),
             ["z-ai/glm-5.3:free", "a/b:free"]
         );
-        assert!(
-            routes
-                .iter()
-                .all(|r| r.url == OPENROUTER && r.tries == (1, 2))
-        );
+        assert!(routes.iter().all(|r| r.url == OPENROUTER && r.pooled));
         assert_eq!(Remote::free_routes("k", DECISION_MODELS).len(), 3);
         let error = refusal(
             429,
@@ -494,6 +562,75 @@ mod tests {
         assert_eq!(error.to_string(), "HTTP 429: daily limit");
         let error = refusal(404, r#"{"detail":"Not found for account 'secret'"}"#);
         assert_eq!(error.to_string(), "HTTP 404: request refused");
+    }
+
+    /// Serve the given replies in order, one connection each.
+    fn serve(replies: Vec<(u16, &'static str)>) -> String {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (status, body) in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                reader.read_exact(&mut vec![0; length]).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_busy_pool_waits_for_the_first_free_model_and_stops_at_the_daily_limit() {
+        const BUSY: (u16, &str) = (429, r#"{"error":{"message":"Provider returned error"}}"#);
+        const DAILY: (u16, &str) = (429, r#"{"error":{"message":"limit free-models-per-day"}}"#);
+        const YES: (u16, &str) = (
+            200,
+            r#"{"choices":[{"message":{"content":"{\"ok\":true}"}}]}"#,
+        );
+        let schema =
+            json!({"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]});
+        let pool = |first: Vec<_>, second: Vec<_>| {
+            let mut pool = Remote::free_routes("k", "a:free b:free");
+            pool[0].url = serve(first);
+            pool[1].url = serve(second);
+            pool
+        };
+        let ask = |pool: &[Remote], rounds| {
+            Remote::rounds(pool, "q", ("s", "u", &schema), rounds, Duration::ZERO)
+                .map(|(r, a)| (r.model.clone(), a.0))
+        };
+        // Refusals never count as failures. The strongest model goes first.
+        let busy = pool(vec![BUSY; 4], vec![BUSY, BUSY, BUSY, YES]);
+        assert_eq!(
+            ask(&busy, 9).unwrap(),
+            ("b:free".into(), json!({"ok":true}))
+        );
+        assert!(busy.iter().all(Remote::usable));
+        // An exhausted allowance ends the wait immediately.
+        let spent = pool(vec![DAILY], vec![DAILY]);
+        assert!(ask(&spent, 9).is_err());
+        assert!(!spent.iter().any(Remote::usable));
+        // A pool that never clears is closed for the rest of the run.
+        let full = pool(vec![BUSY; 2], vec![BUSY; 2]);
+        assert!(ask(&full, 2).is_err());
+        assert!(!full.iter().any(Remote::usable));
     }
 
     #[test]
