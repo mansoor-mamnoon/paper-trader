@@ -33,6 +33,26 @@ pub struct Remote {
     strict: AtomicBool,
     recent: Mutex<VecDeque<(Instant, u64)>>,
     failures: AtomicU32,
+    /// Questions and requests tried before the next route takes over.
+    tries: (u32, u32),
+}
+
+const OPENROUTER: &str = "https://openrouter.ai/api/v1";
+/// Free models for the few calls that decide trades, strongest first.
+const DECISION_MODELS: &str =
+    "z-ai/glm-5.3:free particle-ai/particle-1:free prime-intellect/intellect-4:free";
+
+/// Provider errors can name the account and these logs are public. Keep only
+/// the short message, never the surrounding body.
+fn refusal(status: u16, text: &str) -> anyhow::Error {
+    let body: Value = serde_json::from_str(text).unwrap_or_default();
+    let message = body["error"]["message"]
+        .as_str()
+        .unwrap_or("request refused");
+    anyhow!(
+        "HTTP {status}: {}",
+        message.chars().take(160).collect::<String>()
+    )
 }
 
 /// Whether `value` has the shape `schema` asks for: required keys, enum members, number
@@ -81,6 +101,7 @@ pub fn conforms(value: &Value, schema: &Value) -> bool {
 /// off need room to finish the JSON answer afterwards.
 fn output_budget(model: &str) -> u64 {
     match model {
+        _ if model.ends_with(":free") => 24_000,
         "moonshotai/kimi-k3.1-pro"
         | "stepfun-ai/step-5-preview"
         | "minimaxai/minimax-m3.1-flash"
@@ -130,7 +151,46 @@ impl Remote {
             strict: AtomicBool::new(true),
             recent: Mutex::new(VecDeque::new()),
             failures: AtomicU32::new(0),
+            tries: (2, 4),
         })
+    }
+
+    /// Free OpenRouter models for the roles that decide trades. Empty without
+    /// `OPENROUTER_API_KEY`. The free tier allows about 50 requests a day and
+    /// counts failures, so each model gets few retries.
+    pub fn decisions() -> Vec<Self> {
+        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+        let Some(key) = var("OPENROUTER_API_KEY") else {
+            return vec![];
+        };
+        let models = var("PAPER_TRADER_DECISION_MODELS").unwrap_or_else(|| DECISION_MODELS.into());
+        Self::free_routes(key.trim(), &models)
+    }
+
+    /// Never send a request that could be billed.
+    fn free_routes(key: &str, models: &str) -> Vec<Self> {
+        models
+            .split_whitespace()
+            .filter(|m| {
+                let free = m.ends_with(":free");
+                if !free {
+                    progress::log(&format!("ignoring {m}: not a free OpenRouter model"));
+                }
+                free
+            })
+            .map(|model| Remote {
+                url: OPENROUTER.into(),
+                key: key.into(),
+                model: model.into(),
+                rpm: 15,
+                tpm: 200_000,
+                timeout: Duration::from_secs(900),
+                strict: AtomicBool::new(true),
+                recent: Mutex::new(VecDeque::new()),
+                failures: AtomicU32::new(0),
+                tries: (1, 2),
+            })
+            .collect()
     }
 
     /// Whether the hosted model is still worth asking in this run.
@@ -288,10 +348,7 @@ impl Remote {
                 text.len()
             ));
             if max_requests == 1 && !(200..=299).contains(&status) {
-                bail!(
-                    "HTTP {status}: {}",
-                    text.chars().take(240).collect::<String>()
-                );
+                return Err(refusal(status, &text));
             }
             match status {
                 200..=299 => {
@@ -343,10 +400,7 @@ impl Remote {
                     // Some providers and models take only plain JSON mode.
                     self.strict.store(false, Ordering::Relaxed);
                 }
-                _ => bail!(
-                    "HTTP {status}: {}",
-                    text.chars().take(240).collect::<String>()
-                ),
+                _ => return Err(refusal(status, &text)),
             }
         }
         bail!("the hosted model kept refusing the request")
@@ -381,15 +435,16 @@ impl Remote {
         let mut last = anyhow!("no attempt made");
         let question = NEXT_QUESTION.fetch_add(1, Ordering::Relaxed);
         progress::log(&format!("hosted #{question}: {label}"));
-        for attempt in 1..=2 {
-            match self.attempt(system, user, schema, question, attempt, 4) {
+        for attempt in 1..=self.tries.0 {
+            match self.attempt(system, user, schema, question, attempt, self.tries.1) {
                 Ok(answer) => {
                     self.failures.store(0, Ordering::Relaxed);
                     return Ok(answer);
                 }
                 Err(error) => {
                     progress::log(&format!(
-                        "hosted #{question}: attempt {attempt}/2 failed: {error}"
+                        "hosted #{question}: attempt {attempt}/{} failed: {error}",
+                        self.tries.0
                     ));
                     last = error;
                 }
@@ -415,7 +470,30 @@ mod tests {
             strict: AtomicBool::new(true),
             recent: Mutex::new(VecDeque::new()),
             failures: AtomicU32::new(0),
+            tries: (2, 4),
         }
+    }
+
+    #[test]
+    fn only_free_models_can_be_routed_and_errors_hide_the_account() {
+        let routes = Remote::free_routes("k", "z-ai/glm-5.3 z-ai/glm-5.3:free a/b:free");
+        assert_eq!(
+            routes.iter().map(|r| r.model.as_str()).collect::<Vec<_>>(),
+            ["z-ai/glm-5.3:free", "a/b:free"]
+        );
+        assert!(
+            routes
+                .iter()
+                .all(|r| r.url == OPENROUTER && r.tries == (1, 2))
+        );
+        assert!(Remote::free_routes("k", DECISION_MODELS).len() == 3);
+        let error = refusal(
+            429,
+            r#"{"error":{"message":"daily limit"},"user_id":"user_secret"}"#,
+        );
+        assert_eq!(error.to_string(), "HTTP 429: daily limit");
+        let error = refusal(404, r#"{"detail":"Not found for account 'secret'"}"#);
+        assert_eq!(error.to_string(), "HTTP 404: request refused");
     }
 
     #[test]
