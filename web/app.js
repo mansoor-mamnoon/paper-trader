@@ -265,7 +265,8 @@ function how(d) {
     "Quality, momentum and events are separate ways to qualify. Retained holdings can stay without qualifying for an increase.",
     `An increase needs a forecast above SPY by more than ${Math.round(r.slippage * 20000)} basis points, the modeled round-trip cost. Forecasts can be wrong.`,
     "When a sale depends on a better investment, the remaining purchases must still justify it after vetoes and trading costs. The reviewer can separately approve sales for risk or a broken thesis.",
-    "The manager sets maximum weights. The reviewer sees the sized orders and can veto changes. Exposure limits can still require a sale.",
+    "The manager ranks purchases and expresses each preference in units. The desk fits the proposal into one 100% budget, including cash and unpaid dividends.",
+    "When cash runs short, the desk can shrink purchases and propose partial trims of flexible holdings. The purchase mix must beat each funding source after estimated costs. The reviewer can veto either side. Exposure limits can still require a sale.",
     `Target trades model zero online commission and ${(r.slippage * 100).toFixed(1)}% adverse slippage per side. Sale-funded shares are restricted until settlement.`,
     "Dividends use the share count before the ex-date. Unpaid amounts count toward equity. The simulator credits cash after the close on or after a matching Nasdaq payment date.",
     "If a holding stops quoting, the broker checks SEC exchange notices for a cash merger. A verified redemption credits cash for future decisions and appears in closed trades.",
@@ -415,6 +416,36 @@ function cadence(d) {
     <p class="small muted">Positive differences favor daily trading after costs. Rolling periods share trading days. The alternatives shown here cannot change orders. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/CADENCE.md">Review the comparison</a></p>`;
 }
 
+function budget(p) {
+  const box = $("budget");
+  if (!box) return; // A cached page may predate this panel.
+  const prefs = p.preference_units || {};
+  box.hidden = !Object.keys(prefs).length;
+  if (box.hidden) return; // Older reports only contain absolute requests.
+  const weight = bps => (bps / 100).toFixed(2) + "%";
+  const stocks = p.targets.reduce((sum, t) => sum + t.target_bps, 0);
+  const cash = p.cash_bps - (p.due_bps || 0);
+  const total = stocks + p.cash_bps;
+  const trims = Object.entries(p.funding_trims || {});
+  const target = new Map(p.targets.map(t => [t.choice.symbol, t]));
+  const symbols = new Set([...target.keys(), ...Object.keys(prefs)]);
+  const rows = [...symbols].map(symbol => {
+    const t = target.get(symbol);
+    const result = p.blocks?.[symbol] ? "Veto" : p.funding_trims?.[symbol] ? "Fund buys" : t?.action || "Skipped";
+    return [`<b class="mono">${esc(symbol)}</b>`, weight(t?.current_bps || 0),
+      esc(prefs[symbol] ?? "—"), weight(t?.target_bps || 0), esc(result)];
+  });
+  const funding = trims.map(([s,b]) => `<b>${esc(s)}</b> ${weight(b)}`).join(" · ");
+  box.innerHTML = `<div class="line"><span class="badge ${total === 10000 ? "keep" : "hot"}">${weight(total)} total</span>
+    <span>${weight(stocks)} stocks</span><span>${weight(cash)} free cash</span>
+    ${p.due_bps ? `<span>${weight(p.due_bps)} dividends due</span>` : ""}</div>
+    ${funding ? `<p class="small">Proposed trims to fund buys · ${funding}</p>` : ""}
+    <details><summary>Compare model preferences and reviewed targets</summary>
+    <p class="small muted">The manager expressed preferences in units. A preference of 100 units allows up to 1% of equity. The initial proposal sent to review allocated ${weight(p.requested_bps)} to stocks. A separate cash review can increase final targets.</p>
+    <div class="scroll">${table(["Stock ", "Held", "Units", "Target", "Review"], rows)}</div>
+    <p class="small muted">Funding trims depend on approved buys. The order list shows what is pending for the next session.</p></details>`;
+}
+
 function portfolio(d) {
   paired(d);
   cadence(d);
@@ -430,6 +461,7 @@ function portfolio(d) {
   $("outcomes").hidden = !o?.recorded;
   if (p) {
     $("plan-day").textContent = d.latest.day + (research.reused_calls ? ` · New vote using ${research.reused_calls} saved research calls` : research.replay ? " · Rerun" : "");
+    budget(p);
     $("allocation-plot").src = "allocation.svg?v=" + d.generated_at;
     const mix = {quality:0, momentum:0, event:0, cash:p.cash_bps - (p.due_bps || 0)};
     if (p.due_bps) mix["dividends due"] = p.due_bps;
