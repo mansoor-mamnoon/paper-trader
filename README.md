@@ -89,11 +89,11 @@ Overnight observations are research only. The separate morning job checks market
 
 | Work | Model | Runtime |
 |---|---|---|
-| Scout, strategist, classifier, analyst, skeptic, fundamental researcher, manager, reviewer | NVIDIA Nemotron 3 Ultra 550B | NVIDIA hosted API |
+| Scout, strategist, classifier, analyst, skeptic, fundamental researcher, manager, reviewer | NVIDIA Nemotron 3.5 Super 120B | NVIDIA hosted API |
 | Fallback for failed hosted questions | Qwen3.5 9B | llama.cpp on the runner |
 | Headline sentiment | ProsusAI FinBERT | Rust with Candle |
 
-The hosted client validates JSON responses, shares rate limits across workers and retries transient failures. Nemotron's constrained requests disable thinking and request nonempty content. Without an API key, the desk uses local inference. The first local run downloads llama.cpp and a 5.7 GB model.
+The hosted client validates JSON responses, shares rate limits across workers and retries transient failures. The scheduled account checks a small structured answer before research. It tries Super first, then other [ranked models](scripts/select_model.py) on the same NVIDIA endpoint. The manual **Check hosted model** workflow starts with the largest candidate and stops at the first valid response. It sends no account data. A catalog entry alone does not establish access. The local Qwen fallback has a 65,536-token context for full portfolio reviews. Without an API key, the desk uses local inference. The first local run downloads llama.cpp and a 5.7 GB model.
 
 SQLite stores the account, fills, headlines, sector notes, decisions, closed trades and transcripts on the `account` branch. Research includes earlier notes, original entry evidence and order-review outcomes. Current ownership comes from the ledger. The Ops tab shows call timings, failures, data-source requests and the model used for each answer.
 
@@ -116,7 +116,7 @@ Set `PAPER_TRADER_API_KEY` in your environment for hosted inference. The hosted 
 | Variable | Default |
 |---|---|
 | `PAPER_TRADER_API_URL` | `https://integrate.api.nvidia.com/v1` |
-| `PAPER_TRADER_API_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` |
+| `PAPER_TRADER_API_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `PAPER_TRADER_API_RPM` | `20` |
 | `PAPER_TRADER_API_TPM` | `60000` |
 | `PAPER_TRADER_API_TIMEOUT_SECONDS` | `900` |
@@ -148,6 +148,8 @@ gh workflow run account.yml --ref main
 To repeat the most recent evening, use **Stock paper account → Run workflow → repeat_day** with the recorded session date. The workflow archives the original database, runs the eight roles on a temporary copy and checks fills, trades and equity before promotion. It preserves the prior accounting while replacing that evening’s proposals. It uses the saved screen, dated headlines, measured prices and SEC annual and quarterly filings dated before the session. The account workflow refuses a replacement once the next sale window begins. The original screen may have retained only a subset of the market. Repeating a decision is retrospective research. A new model can contain knowledge from later dates.
 
 For a controlled correction before the next execution window, select `revote` with `repeat_day`. Only the manager and reviewer run again. The workflow verifies that saved forecasts, annual financials and upstream transcripts remain unchanged. The new vote can replace pending paper orders. Run metrics count fresh calls, while the transcript includes reused research. The optional `cash_only` workflow setting with `repeat_day` handles an existing ballot that has yet to review residual cash.
+
+If settlement completed but the evening decision failed and the execution window has passed, **Replay missed decision** accepts the account commit after that settlement, the session date and a verified NVIDIA model ID. This read-only workflow reconstructs the research on a copy. It uses the saved stock list, filters news and prices at the original cutoff and omits live popularity feeds. News availability and model knowledge can change. The workflow compares balances, positions, equity, fills and trades with the checkpoint and uploads an isolated artifact. It cannot submit historical orders to the paper account.
 
 For a research-only comparison, run the **Isolated portfolio replay** workflow. It writes an artifact and has read-only repository permissions. The Rust `verify` command checks the manager’s plan against the serialized orders and optionally compares the balances, fills, equity history and closed trades with an original database.
 
