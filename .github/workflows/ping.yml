@@ -24,5 +24,6 @@ jobs:
       - name: Send one small request to each model
         env:
           PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           MODELS: ${{ inputs.models }}
         run: python3 scripts/ping_models.py $MODELS

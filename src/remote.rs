@@ -486,7 +486,7 @@ mod tests {
                 .iter()
                 .all(|r| r.url == OPENROUTER && r.tries == (1, 2))
         );
-        assert!(Remote::free_routes("k", DECISION_MODELS).len() == 3);
+        assert_eq!(Remote::free_routes("k", DECISION_MODELS).len(), 3);
         let error = refusal(
             429,
             r#"{"error":{"message":"daily limit"},"user_id":"user_secret"}"#,
