@@ -24,7 +24,8 @@ def ping(model, key, timeout=90):
             ok = bool(json.load(response).get("choices"))
             result = "ANSWERED" if ok else "200 without an answer"
     except urllib.error.HTTPError as error:
-        result = f"HTTP {error.code} {error.read(160).decode(errors='replace')}"
+        # Public logs. NVIDIA error bodies can include the account ID.
+        result = f"HTTP {error.code}"
     except (OSError, ValueError) as error:
         result = f"NO RESPONSE {error}"
     return result, time.monotonic() - started
