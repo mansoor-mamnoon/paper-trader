@@ -1,4 +1,4 @@
-//! Replay all archived answers up to the second December 11 cash review.
+//! Replay the December 11 cash review on the archived funded portfolio.
 //! The last two responses never existed. Exercise synthetic approvals and
 //! vetoes for those names only. No model, market prices or account writes.
 use anyhow::{Context, Result, ensure};
@@ -64,6 +64,24 @@ fn main() -> Result<()> {
         .context("supply the archived December 11 database")?;
     let data: Value =
         serde_json::from_str(include_str!("../docs/review-replay-cost-2026-12-11.json"))?;
+    // Every recorded cash purchase was declined. The final weights are
+    // exactly the ones entering that pass. Keep the earlier vetoes intact.
+    let mut plan: paper_trader::portfolio::Plan = serde_json::from_value(data["plan"].clone())?;
+    let calls = data["verdicts"].as_array().context("missing votes")?;
+    let cash = &calls[calls
+        .iter()
+        .position(|c| c["subject"] == "cash")
+        .context("missing cash vote")?..];
+    ensure!(
+        cash.len() == 2
+            && cash[1]["response"]
+                .as_object()
+                .context("missing audit")?
+                .values()
+                .all(|v| v["approve"] == false)
+    );
+    plan.cash_reviewed = false;
+    plan.constraints.retain(|s| !s.contains("bp declined."));
     for (approve, left) in [
         ([false, false], 1681),
         ([true, false], 1302),
@@ -71,11 +89,11 @@ fn main() -> Result<()> {
         ([true, true], 362),
     ] {
         let model = Recorded {
-            calls: data["verdicts"].as_array().context("missing votes")?,
+            calls: cash,
             index: Cell::new(0),
             approve,
         };
-        let output = verify::ballot(&path, "2026-12-11", &model)?;
+        let output = verify::audit_cash(&path, "2026-12-11", &model, plan.clone())?;
         ensure!(model.index.get() == model.calls.len() && output["plan"]["cash_bps"] == left);
         for original in data["plan"]["targets"]
             .as_array()

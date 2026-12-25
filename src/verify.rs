@@ -468,6 +468,26 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
 /// Rerun only the portfolio roles against dated evidence. No writable
 /// connection, replacement ballot, settlement or current market feeds.
 pub fn ballot(path: &str, day: &str, brain: &dyn crate::llm::Brain) -> Result<Value> {
+    replay_ballot(path, day, brain, None)
+}
+
+/// Exercise just the residual cash pass against a frozen historical portfolio.
+/// Older manager answers predate the current sizing contract.
+pub fn audit_cash(
+    path: &str,
+    day: &str,
+    brain: &dyn crate::llm::Brain,
+    plan: crate::portfolio::Plan,
+) -> Result<Value> {
+    replay_ballot(path, day, brain, Some(plan))
+}
+
+fn replay_ballot(
+    path: &str,
+    day: &str,
+    brain: &dyn crate::llm::Brain,
+    cash_plan: Option<crate::portfolio::Plan>,
+) -> Result<Value> {
     let db = read(path)?;
     let before = db.load()?;
     let mut state = before.clone();
@@ -503,7 +523,12 @@ pub fn ballot(path: &str, day: &str, brain: &dyn crate::llm::Brain) -> Result<Va
     report.research.plan = None;
     report.note.clear();
     report.decisions.clear();
-    committee::vote(brain, &mut state, &mut report)?;
+    if let Some(plan) = cash_plan {
+        ensure!(plan.free_cash_bps() >= 10, "no cash to review");
+        committee::complete(brain, &mut state, &mut report, plan)?;
+    } else {
+        committee::vote(brain, &mut state, &mut report)?;
+    }
     check_targets(&state, &report)?;
     let rehearsal = preview(&state, &report)?;
     let orders = std::mem::replace(&mut state.pending, before.pending.clone());
