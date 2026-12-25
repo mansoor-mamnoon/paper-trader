@@ -7,12 +7,12 @@ import urllib.error
 import urllib.request
 
 NVIDIA = "https://integrate.api.nvidia.com/v1"
-PRIMARY = "moonshotai/kimi-k3.1-pro"
+PRIMARY = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 LEGACY = "nvidia/nemotron-3-ultra-550b-a55b"
 # General-purpose models in descending order of published total parameter count.
-RANKED = (PRIMARY, "stepfun-ai/step-5-preview", LEGACY,
+RANKED = ("moonshotai/kimi-k3.1-pro", "stepfun-ai/step-5-preview", LEGACY,
           "minimaxai/minimax-m3.1-flash", "z-ai/glm-5.3-flash",
-          "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          PRIMARY,
           "qwen/qwen4-35b-a3b", "nvidia/nemotron-3.5-lightning-30b-a3b")
 
 
@@ -31,7 +31,7 @@ def check(model, key, strict=True):
     }
     if model.startswith("nvidia/"):
         body["chat_template_kwargs"] = {"enable_thinking": False}
-    if model in (PRIMARY, "z-ai/glm-5.3-flash"):
+    if model in ("moonshotai/kimi-k3.1-pro", "z-ai/glm-5.3-flash"):
         body["reasoning_effort"] = "low"
     if not strict:
         body["response_format"] = {"type": "json_object"}
@@ -42,7 +42,7 @@ def check(model, key, strict=True):
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             text = json.load(response)["choices"][0]["message"]["content"]
-            if json.loads(text).get("ok") is True:
+            if json.loads(text) == {"ok": True}:
                 return 200
             return 0
     except urllib.error.HTTPError as error:
@@ -59,7 +59,10 @@ def select(env, diagnostic=False):
         if diagnostic:
             raise SystemExit("No default NVIDIA route configured")
         return model
-    for candidate in RANKED:
+    # Manual diagnostics check the largest candidates first. Normal account
+    # runs start with the last verified route to avoid repeated timeout costs.
+    candidates = RANKED if diagnostic else dict.fromkeys((PRIMARY, *RANKED))
+    for candidate in candidates:
         status = check(candidate, key)
         if status in (400, 422):
             status = check(candidate, key, strict=False)
@@ -70,7 +73,7 @@ def select(env, diagnostic=False):
             break
     if diagnostic:
         raise SystemExit("No verified NVIDIA route")
-    return model
+    return PRIMARY
 
 
 if __name__ == "__main__":

@@ -96,7 +96,7 @@ impl Remote {
                 .to_string(),
             key: key.trim().to_string(),
             model: var("PAPER_TRADER_API_MODEL")
-                .unwrap_or_else(|| "nvidia/nemotron-3-ultra-550b-a55b".into()),
+                .unwrap_or_else(|| "nvidia/nemotron-3.5-super-vl-120b-a12b".into()),
             rpm: var("PAPER_TRADER_API_RPM")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(20)
@@ -186,6 +186,12 @@ impl Remote {
                 )},
             ],
         });
+        if matches!(
+            self.model.as_str(),
+            "moonshotai/kimi-k3.1-pro" | "z-ai/glm-5.3-flash"
+        ) {
+            body["reasoning_effort"] = json!("low");
+        }
         if self.model == "deepseek-ai/deepseek-v4.1-flash" {
             // Keep the output budget for the schema answer rather than hidden reasoning.
             body["temperature"] = json!(1.0);
