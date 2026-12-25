@@ -112,7 +112,7 @@ impl Remote {
                 .to_string(),
             key: key.trim().to_string(),
             model: var("PAPER_TRADER_API_MODEL")
-                .unwrap_or_else(|| "nvidia/nemotron-3.5-super-vl-120b-a12b".into()),
+                .unwrap_or_else(|| "thinkingmachines/inkling-2-small".into()),
             rpm: var("PAPER_TRADER_API_RPM")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(20)
@@ -204,7 +204,7 @@ impl Remote {
         });
         if matches!(
             self.model.as_str(),
-            "moonshotai/kimi-k3.1-pro" | "z-ai/glm-5.3-flash"
+            "moonshotai/kimi-k3.1-pro" | "z-ai/glm-5.3-flash" | "thinkingmachines/inkling-2-small"
         ) {
             body["reasoning_effort"] = json!("low");
         }
@@ -216,7 +216,9 @@ impl Remote {
         }
         if matches!(
             self.model.as_str(),
-            "nvidia/nemotron-3.5-super-vl-120b-a12b" | "nvidia/nemotron-3.5-lightning-30b-a3b"
+            "nvidia/nemotron-3.5-super-vl-120b-a12b"
+                | "nvidia/nemotron-3.5-lightning-30b-a3b"
+                | "qwen/qwen4-35b-a3b"
         ) {
             body["chat_template_kwargs"] = json!({"enable_thinking": false});
         }

@@ -15,6 +15,10 @@ on:
           thinkingmachines/inkling-2-mini nvidia/nemotron-3-ultra-550b-a55b
           nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3.5-lightning-30b-a3b
           nvidia/nemotron-3-nano-omni-30b-a3b-reasoning poolside/laguna-xs-2.1 google/gemma-3-12b-it
+      manager_only:
+        type: boolean
+        description: Send only the whole-portfolio prompt, twice
+        default: false
       timeout:
         type: string
         description: Seconds to wait for each answer in the comparison
@@ -59,12 +63,13 @@ jobs:
           PAPER_TRADER_API_URL: ${{ vars.PAPER_TRADER_API_URL }}
           PAPER_TRADER_API_TIMEOUT_SECONDS: ${{ inputs.timeout }}
           MODELS: ${{ inputs.models }}
+          ONLY: ${{ inputs.manager_only && 'manager' || '' }}
         run: |
           mkdir results
           cp snapshot/account.sqlite "$RUNNER_TEMP/account.sqlite"
           for model in $MODELS; do
             echo "== $model"
-            PAPER_TRADER_API_MODEL="$model" ./target/release/examples/probe_models "$RUNNER_TEMP/account.sqlite" | tee "results/${model//\//_}.jsonl" || true
+            PAPER_TRADER_API_MODEL="$model" ./target/release/examples/probe_models "$RUNNER_TEMP/account.sqlite" $ONLY | tee "results/${model//\//_}.jsonl" || true
           done
       - uses: actions/upload-artifact@v6
         if: always()

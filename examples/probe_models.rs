@@ -43,6 +43,12 @@ fn main() -> Result<()> {
         .map(|(name, s, u, spec, check)| (name.to_owned(), s, u, spec, Some(check)))
         .collect::<Vec<_>>();
     questions.push(("manager".into(), system, user, schema, None));
+    // Repeat just the hard prompt after changing a model's settings.
+    if std::env::args().nth(2).as_deref() == Some("manager") {
+        questions.retain(|q| q.0 == "manager");
+        let hardest = questions[0].clone();
+        questions.push(hardest);
+    }
     let mut failed = 0;
     for (name, system, user, schema, check) in questions {
         let started = Instant::now();
