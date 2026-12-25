@@ -175,3 +175,11 @@ main.wrap { padding-top:24px; padding-bottom:50px; }
 
 #results-drift figure { display: grid; gap: 9px; margin: 16px 0; }
 #results-drift .barrow:last-child i { background: var(--blue); }
+
+#budget { border-block: 1px solid var(--grid); margin-bottom: 14px; padding: 12px 0; }
+#budget p, #budget .scroll { margin-top: 8px; }
+#budget .line { font-size: .9rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 620px) {
+  #budget table { font-size: .78rem; }
+  #budget th, #budget td { padding: 6px 3px; letter-spacing: 0; }
+}

@@ -44,6 +44,7 @@
     <section class="card" id="forward" hidden></section>
     <section id="allocation" class="card" hidden>
       <div class="head"><h2>Proposed portfolio</h2><span class="label" id="plan-day"></span></div>
+      <div id="budget" hidden></div>
       <div id="mix"></div>
       <div class="scroll"><img class="diagram" alt="Current weights above proposed weights by stock" id="allocation-plot"></div>
       <p class="small" id="review"></p>
@@ -82,6 +83,16 @@
   </section>
 
   <section class="view" id="view-history" hidden>
+    <section class="card" id="funding-review">
+      <div class="head"><h2>Why did the portfolio stay unchanged?</h2><span class="label">December 23–24, 2026 · reruns</span></div>
+      <p class="small">Both portfolios had room for two more stocks. The desk proposed partial sales to pay for them. The reviewer vetoed all four buys and the matching trims, leaving 13 holdings on each date.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Session</th><th>Buys reviewed</th><th class="num">Trims</th><th class="num">Orders</th></tr></thead>
+        <tbody><tr><td>Dec 23 · isolated replay</td><td>NVDA 3.87% · DIS 3.87%</td><td class="num">7.74%</td><td class="num">0</td></tr>
+        <tr><td>Dec 24 · paper account</td><td>MA 5.50% · MSFT 1.62%</td><td class="num">7.12%</td><td class="num">0</td></tr></tbody>
+      </table></div>
+      <p class="small muted">The December 23 replay never changed the account. <a href="https://github.com/mansoor-mamnoon/paper-trader/blob/main/docs/BUDGET-2026-12-24.md#full-research-reruns">See funding sources, vetoes and two issues with the review</a></p>
+    </section>
     <div class="card"><div class="head"><h2>Day by day</h2></div><p class="small muted">Decisions and notes from each session. Completed trades appear under Fills; queued orders can be cancelled.</p><ul class="list" id="days"></ul></div>
     <div class="card"><div class="head"><h2>Closed trades</h2></div><div class="scroll" id="trades"></div></div>
     <div class="card"><div class="head"><h2>Fills</h2></div><div class="scroll" id="fills"></div></div>
