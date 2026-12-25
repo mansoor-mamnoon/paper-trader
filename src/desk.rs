@@ -36,6 +36,10 @@ use std::time::Instant;
 
 /// Where the day's data comes from. The live feed is the internet; tests use a fixture.
 pub trait Feed {
+    /// A replay on an isolated, already settled copy must never fill or mark again.
+    fn settled_replay(&self) -> bool {
+        false
+    }
     fn dividend_payment(&self, _claim: &crate::dividends::Claim) -> Option<chrono::NaiveDate> {
         None
     }
@@ -744,134 +748,141 @@ pub fn run_with_snapshot(
             "stale SPY close"
         );
     }
-    let discovery = feed.cash_mergers(&state, &quotes, &day, at);
-    for symbol in state.positions.keys() {
-        if let Some(error) = quote_errors.get(symbol)
-            && !discovery
-                .mergers
-                .iter()
-                .any(|merger| &merger.symbol == symbol)
-        {
-            report
-                .problems
-                .push(format!("No prices for holding {symbol}: {error}"));
-        }
-    }
-    report.problems.extend(discovery.problems);
-    let lap = Lap::quiet("books: settle and fill orders");
-    let fills_before = store.fill_count()?;
-    let control = if measure {
-        scoring::previous(store, &state, cutoff)?
-    } else {
-        None
-    };
-    let requests = control.as_ref().map(|c| c.request(&state));
-    let windows = feed.windows(requests.as_ref().unwrap_or(&state));
-    // Diagnostic symbols must never expand the live research universe.
-    let mut extra = scoring::due(store, &day)?;
-    if measure {
-        extra.extend(crate::cadence::scoring::due(store, cutoff)?);
-        extra.extend(state.dividends.recent());
-    }
-    if let Some(requests) = &requests {
-        extra.extend(requests.pending.keys().cloned());
-    }
-    extra.retain(|s| !wanted.contains(s));
-    let extra_quotes = if extra.is_empty() {
-        BTreeMap::new()
-    } else {
-        fetch_prices(&extra).0
-    };
-    quotes.extend(extra_quotes);
-    let dividends = measure.then(|| {
-        crate::dividends::Book::prepare(&state, cutoff, &quotes, |claim| {
-            feed.dividend_payment(claim)
-        })
-    });
-    let score_prices = feed.scoring_entries(store, &day)?;
-    let settlement = store.begin_settlement(&state)?;
-    if measure {
-        crate::forward::anchor(store, &state)?;
-        state.dividends.start_daily();
-        crate::outcomes::freeze_previous(store, &day)?;
-    }
-    crate::outcomes::score(store, &day, &quotes, &score_prices)?;
-    take_over(store, &mut state, at)?;
-    audit_pending_exits(store, brain, &mut state, at)?;
-    validate_pending(store, &mut state, at)?;
-    if let Some(signal) = state
-        .pending
-        .values()
-        .find(|o| o.target_bps.is_some())
-        .map(|o| o.at)
-        .or_else(|| control.as_ref().map(|_| state.last_at))
-    {
-        let session = crate::calendar::next(crate::execution::date(signal));
-        let before = crate::execution::timestamp(session, 35) as f64;
-        let mut prices = windows;
-        for m in &discovery.mergers {
-            if m.effective <= before {
-                prices.remove(&m.symbol);
-            }
-        }
-        for s in state.positions.keys().cloned().collect::<Vec<_>>() {
-            if let Some(q) = quotes.get(&s) {
-                broker::corporate_actions(store, &mut state, &s, q, before.min(at))?;
-            }
-        }
-        let initial = control.as_ref().map(|_| state.clone());
-        crate::execution::execute(store, &mut state, &prices, at)?;
-        if let (Some(control), Some(initial)) = (control, initial) {
-            let fills = store.fills(store.fill_count()?.saturating_sub(fills_before))?;
-            control.capture(store, &initial, &prices, at, fills)?;
-        }
-    }
-    scoring::score(store, &day, &quotes)?;
-    if measure {
-        crate::cadence::scoring::score(store, cutoff, &quotes)?;
-    }
-    for s in extra {
-        quotes.remove(&s);
-    }
-    if let Some(dividends) = dividends {
-        dividends.settle(store, &mut state, cutoff, at)?;
-    }
-    state.funding.advance(crate::execution::date(at));
-    broker::settle_with_mergers(store, &mut state, &quotes, at, &discovery.mergers)?;
-    if measure {
-        state.dividends.remember(cutoff, &state.positions);
-    }
-    if measure && !crate::forward::close(store, &state, &quotes["SPY"], day.parse()?)? {
-        report.problems.push(
-            "Missing current close or ambiguous benchmark history. Forward comparison paused."
-                .into(),
+    if feed.settled_replay() {
+        anyhow::ensure!(
+            state.last_at == at && state.pending.is_empty() && state.decided_session < day,
+            "expected a settled checkpoint before the decision"
         );
-    }
-    for (symbol, cik) in discovery.identities {
-        if let Some(p) = state.positions.get_mut(&symbol) {
-            p.cik.get_or_insert(cik);
+    } else {
+        let discovery = feed.cash_mergers(&state, &quotes, &day, at);
+        for symbol in state.positions.keys() {
+            if let Some(error) = quote_errors.get(symbol)
+                && !discovery
+                    .mergers
+                    .iter()
+                    .any(|merger| &merger.symbol == symbol)
+            {
+                report
+                    .problems
+                    .push(format!("No prices for holding {symbol}: {error}"));
+            }
         }
-    }
-    for merger in &discovery.mergers {
-        quotes.remove(&merger.symbol);
-    }
-    store.save(&state)?;
-    settlement.commit()?;
-    let new_fills = store.fills(store.fill_count()?.saturating_sub(fills_before))?;
-    let trading = &mut report.metrics.trading;
-    trading.fills = new_fills.len() as u64;
-    for fill in &new_fills {
-        if fill.side == "BUY" {
-            trading.bought += fill.quantity * fill.price;
+        report.problems.extend(discovery.problems);
+        let lap = Lap::quiet("books: settle and fill orders");
+        let fills_before = store.fill_count()?;
+        let control = if measure {
+            scoring::previous(store, &state, cutoff)?
         } else {
-            trading.sold += fill.quantity * fill.price;
+            None
+        };
+        let requests = control.as_ref().map(|c| c.request(&state));
+        let windows = feed.windows(requests.as_ref().unwrap_or(&state));
+        // Diagnostic symbols must never expand the live research universe.
+        let mut extra = scoring::due(store, &day)?;
+        if measure {
+            extra.extend(crate::cadence::scoring::due(store, cutoff)?);
+            extra.extend(state.dividends.recent());
         }
-        trading.fees += fill.fee;
+        if let Some(requests) = &requests {
+            extra.extend(requests.pending.keys().cloned());
+        }
+        extra.retain(|s| !wanted.contains(s));
+        let extra_quotes = if extra.is_empty() {
+            BTreeMap::new()
+        } else {
+            fetch_prices(&extra).0
+        };
+        quotes.extend(extra_quotes);
+        let dividends = measure.then(|| {
+            crate::dividends::Book::prepare(&state, cutoff, &quotes, |claim| {
+                feed.dividend_payment(claim)
+            })
+        });
+        let score_prices = feed.scoring_entries(store, &day)?;
+        let settlement = store.begin_settlement(&state)?;
+        if measure {
+            crate::forward::anchor(store, &state)?;
+            state.dividends.start_daily();
+            crate::outcomes::freeze_previous(store, &day)?;
+        }
+        crate::outcomes::score(store, &day, &quotes, &score_prices)?;
+        take_over(store, &mut state, at)?;
+        audit_pending_exits(store, brain, &mut state, at)?;
+        validate_pending(store, &mut state, at)?;
+        if let Some(signal) = state
+            .pending
+            .values()
+            .find(|o| o.target_bps.is_some())
+            .map(|o| o.at)
+            .or_else(|| control.as_ref().map(|_| state.last_at))
+        {
+            let session = crate::calendar::next(crate::execution::date(signal));
+            let before = crate::execution::timestamp(session, 35) as f64;
+            let mut prices = windows;
+            for m in &discovery.mergers {
+                if m.effective <= before {
+                    prices.remove(&m.symbol);
+                }
+            }
+            for s in state.positions.keys().cloned().collect::<Vec<_>>() {
+                if let Some(q) = quotes.get(&s) {
+                    broker::corporate_actions(store, &mut state, &s, q, before.min(at))?;
+                }
+            }
+            let initial = control.as_ref().map(|_| state.clone());
+            crate::execution::execute(store, &mut state, &prices, at)?;
+            if let (Some(control), Some(initial)) = (control, initial) {
+                let fills = store.fills(store.fill_count()?.saturating_sub(fills_before))?;
+                control.capture(store, &initial, &prices, at, fills)?;
+            }
+        }
+        scoring::score(store, &day, &quotes)?;
+        if measure {
+            crate::cadence::scoring::score(store, cutoff, &quotes)?;
+        }
+        for s in extra {
+            quotes.remove(&s);
+        }
+        if let Some(dividends) = dividends {
+            dividends.settle(store, &mut state, cutoff, at)?;
+        }
+        state.funding.advance(crate::execution::date(at));
+        broker::settle_with_mergers(store, &mut state, &quotes, at, &discovery.mergers)?;
+        if measure {
+            state.dividends.remember(cutoff, &state.positions);
+        }
+        if measure && !crate::forward::close(store, &state, &quotes["SPY"], day.parse()?)? {
+            report.problems.push(
+                "Missing current close or ambiguous benchmark history. Forward comparison paused."
+                    .into(),
+            );
+        }
+        for (symbol, cik) in discovery.identities {
+            if let Some(p) = state.positions.get_mut(&symbol) {
+                p.cik.get_or_insert(cik);
+            }
+        }
+        for merger in &discovery.mergers {
+            quotes.remove(&merger.symbol);
+        }
+        store.save(&state)?;
+        settlement.commit()?;
+        let new_fills = store.fills(store.fill_count()?.saturating_sub(fills_before))?;
+        let trading = &mut report.metrics.trading;
+        trading.fills = new_fills.len() as u64;
+        for fill in &new_fills {
+            if fill.side == "BUY" {
+                trading.bought += fill.quantity * fill.price;
+            } else {
+                trading.sold += fill.quantity * fill.price;
+            }
+            trading.fees += fill.fee;
+        }
+        if state.equity() > 0.0 {
+            trading.turnover_pct = (trading.bought + trading.sold) / state.equity() * 100.0;
+        }
+        report.metrics.stages.push(lap.end());
     }
-    if state.equity() > 0.0 {
-        trading.turnover_pct = (trading.bought + trading.sold) / state.equity() * 100.0;
-    }
-    report.metrics.stages.push(lap.end());
     // A stock must also be an equity according to the price provider.
     ranked.retain(|b| quotes.get(&b.listing.symbol).is_some_and(Quote::is_stock));
     buzz::refine(&mut ranked, &quotes);

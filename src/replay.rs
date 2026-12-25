@@ -17,13 +17,33 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct AsOf {
     pub cutoff: f64,
     cache: RefCell<BTreeMap<String, Quote>>,
+    saved: Option<Vec<Listing>>,
 }
 
 impl AsOf {
+    /// Reconstruct research after an interrupted decision, on a private copy.
+    pub fn from_settlement(store: &crate::store::Store, day: &str) -> Result<Self> {
+        let state = store.load()?;
+        let now = chrono::DateTime::from_timestamp(state.last_at as i64, 0)
+            .ok_or_else(|| anyhow::anyhow!("invalid settlement time"))?;
+        anyhow::ensure!(
+            market::day_of(market::last_settled(now).timestamp() as f64) == day
+                && state.decided_session.as_str() < day
+                && state.pending.is_empty(),
+            "checkpoint must match the requested session and have no decision or pending orders"
+        );
+        let rows = store.universe(day)?;
+        anyhow::ensure!(rows.len() >= 500, "missing or truncated saved stock list");
+        let mut feed = Self::new(state.last_at);
+        feed.saved = Some(rows);
+        Ok(feed)
+    }
+
     pub fn new(cutoff: f64) -> Self {
         AsOf {
             cutoff,
             cache: RefCell::new(BTreeMap::new()),
+            saved: None,
         }
     }
 }
@@ -91,6 +111,18 @@ impl AsOf {
 }
 
 impl Feed for AsOf {
+    fn settled_replay(&self) -> bool {
+        self.saved.is_some()
+    }
+    fn wall_clock(&self) -> Option<f64> {
+        self.saved.as_ref().map(|_| self.cutoff)
+    }
+    fn statements(&self, symbols: &[String], day: &str) -> crate::fundamentals::CompanyFiles {
+        if self.saved.is_some() {
+            return crate::fundamentals::research(symbols, day.parse().expect("session date"));
+        }
+        crate::fundamentals::CompanyFiles::default()
+    }
     fn cash_mergers(
         &self,
         state: &crate::store::State,
@@ -102,6 +134,9 @@ impl Feed for AsOf {
     }
 
     fn listings(&self) -> Result<Vec<Listing>> {
+        if let Some(rows) = &self.saved {
+            return Ok(rows.clone());
+        }
         let mut rows = market::listings()?;
         // Only companies that could pass the screen need their history; the rest keep
         // today's numbers, which only ever fail them.
@@ -129,10 +164,20 @@ impl Feed for AsOf {
     }
 
     fn funds(&self) -> BTreeSet<String> {
+        if self.saved.is_some() {
+            // Already filtered by the exchange directory at the checkpoint.
+            return BTreeSet::new();
+        }
         market::fund_symbols()
     }
 
     fn attention(&self) -> (BTreeMap<String, Attention>, Vec<SourceNote>) {
+        if self.saved.is_some() {
+            return (BTreeMap::new(), vec![SourceNote {
+                name:"Settlement replay".into(),ok:true,
+                detail:"Archived eligible list, dated headlines and closing bars. Live popularity feeds excluded.".into(),
+            }]);
+        }
         let (attention, mut notes) = buzz::gather();
         notes.push(SourceNote {
             name: "Replay".into(),
