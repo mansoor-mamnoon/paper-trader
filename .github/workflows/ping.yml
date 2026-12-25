@@ -10,12 +10,16 @@ on:
           thinkingmachines/inkling-2-small z-ai/glm-5.3-flash qwen/qwen4-35b-a3b
           thinkingmachines/inkling-2-mini nvidia/nemotron-3-ultra-550b-a55b
           nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3.5-lightning-30b-a3b
+      repeat:
+        type: string
+        description: Rounds to send, 20 seconds apart, to measure how often a busy route admits a call
+        default: '1'
 permissions:
   contents: read
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -25,5 +29,10 @@ jobs:
         env:
           PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          REPEAT: ${{ inputs.repeat }}
           MODELS: ${{ inputs.models }}
-        run: python3 scripts/ping_models.py $MODELS
+        run: |
+          for ((i = 1; i <= REPEAT; i++)); do
+            if ((i > 1)); then sleep 20; fi
+            python3 scripts/ping_models.py $MODELS
+          done
