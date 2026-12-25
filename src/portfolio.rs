@@ -40,6 +40,11 @@ pub struct Plan {
     pub constraints: Vec<String>,
     pub review: String,
     pub requested_bps: Option<u32>,
+    /// Relative manager preferences, before limits and review. Older ballots
+    /// only stored the sum of the absolute requests.
+    pub preference_units: BTreeMap<String, u32>,
+    /// Conditional reductions that fund purchases, never cash withdrawals.
+    pub funding_trims: BTreeMap<String, u32>,
     pub cash_reviewed: bool,
     pub omitted: Vec<String>,
     pub blocks: BTreeMap<String, String>,
@@ -205,6 +210,18 @@ pub fn allocate(
     sectors: &BTreeMap<String, String>,
     add: &BTreeSet<String>,
 ) -> Plan {
+    allocate_with(state, choices, sectors, add, |_, _, _| {})
+}
+
+/// After eligibility, slots and sector limits, only feasible increases may
+/// compete for funding. Historical simulations retain their original rules.
+pub(crate) fn allocate_with(
+    state: &State,
+    choices: Vec<Choice>,
+    sectors: &BTreeMap<String, String>,
+    add: &BTreeSet<String>,
+    fund: impl FnOnce(&mut Plan, &mut [u32], &[u32]),
+) -> Plan {
     let mut plan = Plan {
         cash_bps: TOTAL,
         balanced_weights: true,
@@ -268,6 +285,7 @@ pub fn allocate(
             SECTOR - indices.iter().map(|&i| keep[i]).sum::<u32>(),
         );
     }
+    fund(&mut plan, &mut keep, &increases);
     cap(
         &mut increases,
         &all,
