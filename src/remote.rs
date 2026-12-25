@@ -77,6 +77,22 @@ pub fn conforms(value: &Value, schema: &Value) -> bool {
     }
 }
 
+/// Hidden reasoning shares the output budget. Models that cannot switch it
+/// off need room to finish the JSON answer afterwards.
+fn output_budget(model: &str) -> u64 {
+    match model {
+        "moonshotai/kimi-k3.1-pro"
+        | "stepfun-ai/step-5-preview"
+        | "minimaxai/minimax-m3.1-flash"
+        | "thinkingmachines/inkling-2-small"
+        | "thinkingmachines/inkling-2-mini"
+        | "z-ai/glm-5.3-flash"
+        | "qwen/qwen4-35b-a3b"
+        | "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning" => 12_000,
+        _ => 2500,
+    }
+}
+
 /// A rough token count: about three and a half characters each.
 pub fn estimate_tokens(text: &str) -> u64 {
     (text.len() as u64 * 2).div_ceil(7)
@@ -177,7 +193,7 @@ impl Remote {
         let mut body = json!({
             "model": self.model,
             "temperature": 0.2,
-            "max_tokens": 2500,
+            "max_tokens": output_budget(&self.model),
             "stream": false,
             "messages": [
                 {"role": "system", "content": system},
@@ -235,7 +251,7 @@ impl Remote {
         let estimate = estimate_tokens(system)
             + estimate_tokens(user)
             + estimate_tokens(&schema.to_string())
-            + 2500;
+            + output_budget(&self.model);
         if estimate > self.tpm {
             bail!(
                 "the question is about {estimate} tokens, over the hosted model's {} a minute",
