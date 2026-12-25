@@ -35,7 +35,12 @@ fn ballot(path: &str) -> Result<(String, String, Value, BTreeSet<String>)> {
 
 fn main() -> Result<()> {
     let path = std::env::args().nth(1).context("supply a saved account")?;
-    let remote = Remote::from_env().context("missing API key")?;
+    // A free OpenRouter model takes precedence when its key is supplied.
+    let remote = Remote::decisions()
+        .into_iter()
+        .next()
+        .or_else(Remote::from_env)
+        .context("missing API key")?;
     progress::enable(std::time::Duration::from_secs(60));
     let (system, user, schema, held) = ballot(&path)?;
     let mut questions = bench::questions()

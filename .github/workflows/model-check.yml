@@ -62,6 +62,7 @@ jobs:
           PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
           PAPER_TRADER_API_URL: ${{ vars.PAPER_TRADER_API_URL }}
           PAPER_TRADER_API_TIMEOUT_SECONDS: ${{ inputs.timeout }}
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           MODELS: ${{ inputs.models }}
           ONLY: ${{ inputs.manager_only && 'manager' || '' }}
         run: |
@@ -69,6 +70,9 @@ jobs:
           cp snapshot/account.sqlite "$RUNNER_TEMP/account.sqlite"
           for model in $MODELS; do
             echo "== $model"
+            unset OPENROUTER_API_KEY PAPER_TRADER_DECISION_MODELS
+            # Free OpenRouter models share 50 requests a day. Prefer manager_only.
+            case "$model" in *:free) export OPENROUTER_API_KEY="$OPENROUTER_KEY" PAPER_TRADER_DECISION_MODELS="$model" ;; esac
             PAPER_TRADER_API_MODEL="$model" ./target/release/examples/probe_models "$RUNNER_TEMP/account.sqlite" $ONLY | tee "results/${model//\//_}.jsonl" || true
           done
       - uses: actions/upload-artifact@v6
