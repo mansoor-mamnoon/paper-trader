@@ -443,7 +443,22 @@ function budget(p) {
     <details><summary>Compare model preferences and reviewed targets</summary>
     <p class="small muted">The last manager vote expressed preferences in units. A preference of 100 units allows up to 1% of equity. That vote sent a proposal to review with ${weight(p.requested_bps)} to stocks. A separate cash review can increase final targets.</p>
     <div class="scroll">${table(["Stock ", "Held", "Units", "Target", "Review"], rows)}</div>
-    <p class="small muted">Funding trims depend on approved buys. The order list shows what is pending for the next session.</p></details>`;
+    <p class="small muted">Funding trims depend on approved buys. The order list shows what is pending for the next session.</p></details>${verdicts(p)}`;
+}
+
+// Every recorded opinion across both votes, including ones sent back.
+function verdicts(p) {
+  const rows = p.verdicts || [];
+  if (!rows.length) return "";
+  const redone = rows.filter(v => v.correction).length;
+  return `<details><summary>${rows.length} review ${rows.length === 1 ? "decision" : "decisions"}${redone ? ` · ${redone} sent back for a second answer` : ""}</summary>
+    <div class="scroll">${table(["Stock ", "Change", "Decision", "Basis", "Reason"], rows.map(v => [
+      `<b class="mono">${esc(v.symbol)}</b>`,
+      `${(v.from_bps / 100).toFixed(2)}% → ${(v.to_bps / 100).toFixed(2)}%`,
+      v.approve ? "Approved" : v.basis === "invalid" ? "No valid review" : "Veto",
+      esc(v.basis.replace("_", " ")),
+      esc(v.reason) + (v.correction ? `<br><span class="muted">Sent back once · ${esc(v.correction)}</span>` : "")]))}</div>
+    <p class="small muted">Rust deducts trading costs before review. Quality and momentum purchases do not need news. An answer that breaks either rule is asked again once. A second failure leaves the holding unchanged.</p></details>`;
 }
 
 function portfolio(d) {
