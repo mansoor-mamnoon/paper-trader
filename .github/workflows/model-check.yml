@@ -72,7 +72,8 @@ jobs:
             echo "== $model"
             unset OPENROUTER_API_KEY PAPER_TRADER_DECISION_MODELS
             # Free OpenRouter models share 50 requests a day. Prefer manager_only.
-            case "$model" in *:free) export OPENROUTER_API_KEY="$OPENROUTER_KEY" PAPER_TRADER_DECISION_MODELS="$model" ;; esac
+            # The word "pool" tests the ranked list used by the desk.
+            case "$model" in pool) export OPENROUTER_API_KEY="$OPENROUTER_KEY" ;; *:free) export OPENROUTER_API_KEY="$OPENROUTER_KEY" PAPER_TRADER_DECISION_MODELS="$model" ;; esac
             PAPER_TRADER_API_MODEL="$model" ./target/release/examples/probe_models "$RUNNER_TEMP/account.sqlite" $ONLY | tee "results/${model//\//_}.jsonl" || true
           done
       - uses: actions/upload-artifact@v6

@@ -37,6 +37,8 @@ jobs:
         env:
           SEC_CONTACT: ${{ vars.SEC_CONTACT }}
           PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PAPER_TRADER_DECISION_MODELS: ${{ vars.PAPER_TRADER_DECISION_MODELS }}
           PAPER_TRADER_API_MODEL: ${{ inputs.model }}
           PAPER_TRADER_API_RPM: ${{ vars.PAPER_TRADER_API_RPM }}
           PAPER_TRADER_API_TPM: ${{ vars.PAPER_TRADER_API_TPM }}
@@ -47,7 +49,8 @@ jobs:
           sha256sum checkpoint/account.sqlite > "$RUNNER_TEMP/checkpoint.sha256"
           ./target/release/examples/replay_settled checkpoint/account.sqlite "$DAY" trial
           sha256sum --check "$RUNNER_TEMP/checkpoint.sha256"
-          jq -e --arg model "$PAPER_TRADER_API_MODEL" '.providers.manager == [$model] and .providers.reviewer == [$model]' trial/verification.json
+          # Hosted IDs contain a slash. The small local fallback must not decide.
+          jq -e '[.providers.manager[], .providers.reviewer[]] | length > 0 and all(contains("/"))' trial/verification.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -46,6 +46,8 @@ jobs:
           YIELDS_ONLY: ${{ inputs.yields_only }}
           SEC_CONTACT: ${{ vars.SEC_CONTACT }}
           PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PAPER_TRADER_DECISION_MODELS: ${{ vars.PAPER_TRADER_DECISION_MODELS }}
           PAPER_TRADER_API_URL: ${{ vars.PAPER_TRADER_API_URL }}
           PAPER_TRADER_API_MODEL: ${{ vars.PAPER_TRADER_API_MODEL }}
           PAPER_TRADER_API_RPM: ${{ vars.PAPER_TRADER_API_RPM }}
