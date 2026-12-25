@@ -91,3 +91,130 @@ pub(super) fn fund(
         plan.funding_trims.insert(c.symbol.clone(), cut);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        committee::{Forecast, Permissions, Research, reconcile},
+        portfolio::{Choice, TOTAL},
+        store::{Position, State},
+    };
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn december_full_books_reach_review_and_vetoes_reduce_both_legs() {
+        // December 23 and 24 starting weights, including sector and name limits.
+        for day in 0..2 {
+            let mut state = State {
+                cash: 0.,
+                ..State::default()
+            };
+            let mut research = Research::default();
+            let mut sectors = BTreeMap::new();
+            let mut permissions = Permissions::new();
+            let mut choices = vec![];
+            for (symbol, sector, values, forecasts) in [
+                ("AAPL", "software", [597, 600], [120, 120]),
+                ("ABBV", "biotech", [1087, 1088], [-150, -120]),
+                ("AMZN", "consumer", [838, 837], [120, 120]),
+                ("GILD", "biotech", [1184, 1188], [120, 40]),
+                ("GOOG", "software", [608, 613], [120, 120]),
+                ("KO", "consumer", [145, 145], [40, 40]),
+                ("LLY", "biotech", [281, 284], [120, 120]),
+                ("MPC", "oil", [1493, 1492], [120, 80]),
+                ("ORCL", "software", [686, 695], [120, 120]),
+                ("PANW", "software", [900, 903], [120, 120]),
+                ("TGT", "consumer", [1403, 1374], [120, 120]),
+                ("UNH", "health", [399, 401], [120, 120]),
+                ("VCTR", "finance", [379, 380], [60, 120]),
+                ("AVGO", "chips", [800, 0], [120, 120]),
+                ("MA", "consumer", [0, 1500], [120, 120]),
+                ("MSFT", "software", [0, 1500], [120, 120]),
+                ("NVDA", "chips", [500, 500], [120, 120]),
+            ] {
+                let units = values[day];
+                if units == 0 {
+                    continue;
+                }
+                let held = !matches!(symbol, "AVGO" | "MA" | "MSFT" | "NVDA");
+                if held {
+                    state.positions.insert(
+                        symbol.into(),
+                        Position {
+                            symbol: symbol.into(),
+                            sector: sector.into(),
+                            market_value: f64::from(units),
+                            quantity: 1.,
+                            ..Default::default()
+                        },
+                    );
+                }
+                sectors.insert(symbol.into(), sector.into());
+                permissions.insert(symbol.into(), vec!["quality"]);
+                research.forecasts.insert(
+                    symbol.into(),
+                    Forecast {
+                        excess_bps: forecasts[day],
+                        beat_spy_pct: 55,
+                        downside_bps: 200,
+                        quality: true,
+                        thesis: "test".into(),
+                        invalidation: "test".into(),
+                    },
+                );
+                choices.push(Choice {
+                    symbol: symbol.into(),
+                    sleeve: if held { "retained" } else { "quality" }.into(),
+                    desired_bps: units,
+                    reason: "test".into(),
+                    replaces: String::new(),
+                });
+            }
+            assert_eq!(
+                choices.iter().map(|c| c.desired_bps).sum::<u32>(),
+                [11300, 13500][day]
+            );
+            let size = |blocked, reviewed| {
+                reconcile(
+                    &state,
+                    &research,
+                    &choices,
+                    &sectors,
+                    &permissions,
+                    &blocked,
+                    reviewed,
+                )
+            };
+            let proposal = size(BTreeMap::new(), None);
+            let buys: Vec<_> = proposal
+                .targets
+                .iter()
+                .filter(|t| t.action == "OPEN")
+                .collect();
+            assert_eq!(buys.len(), 2);
+            assert_eq!(proposal.cash_bps, 0);
+            assert_eq!(
+                proposal.targets.iter().map(|t| t.target_bps).sum::<u32>(),
+                TOTAL
+            );
+            assert_eq!(
+                proposal.turnover().purchases_bps,
+                proposal.funding_trims.values().sum::<u32>()
+            );
+            assert_eq!(size(BTreeMap::new(), Some(&proposal)), proposal);
+            let mut blocked = BTreeMap::new();
+            for t in buys {
+                blocked.insert(t.choice.symbol.clone(), "veto".to_string());
+                let after = size(blocked.clone(), Some(&proposal));
+                assert_eq!(after.turnover().sales_bps, after.turnover().purchases_bps);
+                assert!(
+                    after
+                        .funding_trims
+                        .iter()
+                        .all(|(s, b)| *b >= 100 && *b <= proposal.funding_trims[s])
+                );
+            }
+            assert_eq!(size(blocked, Some(&proposal)).turnover().sales_bps, 0);
+        }
+    }
+}
