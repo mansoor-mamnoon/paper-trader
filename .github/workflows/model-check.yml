@@ -1,0 +1,19 @@
+name: Check hosted model
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Check structured completions without touching the ledger
+        env:
+          PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
+          PAPER_TRADER_API_MODEL: ${{ vars.PAPER_TRADER_API_MODEL }}
+          PAPER_TRADER_API_URL: ${{ vars.PAPER_TRADER_API_URL }}
+        run: python3 scripts/select_model.py --check
