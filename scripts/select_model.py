@@ -7,17 +7,21 @@ import urllib.error
 import urllib.request
 
 NVIDIA = "https://integrate.api.nvidia.com/v1"
-PRIMARY = "nvidia/nemotron-3-ultra-550b-a55b"
-BACKUPS = ("nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3.5-lightning-30b-a3b")
+PRIMARY = "moonshotai/kimi-k3.1-pro"
+LEGACY = "nvidia/nemotron-3-ultra-550b-a55b"
+# General-purpose models in descending order of published total parameter count.
+RANKED = (PRIMARY, "stepfun-ai/step-5-preview", LEGACY,
+          "minimaxai/minimax-m3.1-flash", "z-ai/glm-5.3-flash",
+          "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          "qwen/qwen4-35b-a3b", "nvidia/nemotron-3.5-lightning-30b-a3b")
 
 
-def check(model, key):
+def check(model, key, strict=True):
     # The catalog can list a model that returns 404 for the account. Test a
     # structured completion with no ledger data and never print response bodies.
     body = {
-        "model": model, "max_tokens": 64, "stream": False,
+        "model": model, "max_tokens": 1024, "stream": False,
         "messages": [{"role": "user", "content": 'Return exactly {"ok":true} as JSON.'}],
-        "chat_template_kwargs": {"enable_thinking": False},
         "response_format": {"type": "json_schema", "json_schema": {
             "name": "answer", "strict": True, "schema": {
                 "type": "object", "properties": {"ok": {"type": "boolean"}},
@@ -25,6 +29,12 @@ def check(model, key):
             },
         }},
     }
+    if model.startswith("nvidia/"):
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+    if model in (PRIMARY, "z-ai/glm-5.3-flash"):
+        body["reasoning_effort"] = "low"
+    if not strict:
+        body["response_format"] = {"type": "json_object"}
     request = urllib.request.Request(
         NVIDIA + "/chat/completions", json.dumps(body).encode(),
         {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
@@ -45,19 +55,19 @@ def select(env, diagnostic=False):
     model = env.get("PAPER_TRADER_API_MODEL") or PRIMARY
     key = env.get("PAPER_TRADER_API_KEY", "").strip()
     url = (env.get("PAPER_TRADER_API_URL") or NVIDIA).rstrip("/")
-    if not key or url != NVIDIA or model != PRIMARY:
+    if not key or url != NVIDIA or model not in (PRIMARY, LEGACY):
         if diagnostic:
             raise SystemExit("No default NVIDIA route configured")
         return model
-    for candidate in (model, *BACKUPS):
+    for candidate in RANKED:
         status = check(candidate, key)
+        if status in (400, 422):
+            status = check(candidate, key, strict=False)
         print(f"{candidate} structured completion status {status}", file=sys.stderr)
         if status == 200:
             return candidate
         if status in (401, 403, 429):
             break
-        if candidate == model and status not in (404, 410):
-            break  # Leave transient and schema errors to the normal retry policy.
     if diagnostic:
         raise SystemExit("No verified NVIDIA route")
     return model
