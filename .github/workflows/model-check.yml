@@ -1,9 +1,29 @@
 name: Check hosted model
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      compare:
+        type: boolean
+        description: Send every listed model real desk requests, strongest first, and report each result
+        default: false
+      models:
+        type: string
+        description: Space-separated model IDs for the comparison
+        default: >-
+          moonshotai/kimi-k3.1-pro stepfun-ai/step-5-preview minimaxai/minimax-m3.1-flash
+          thinkingmachines/inkling-2-small z-ai/glm-5.3-flash qwen/qwen4-35b-a3b
+          thinkingmachines/inkling-2-mini nvidia/nemotron-3-ultra-550b-a55b
+          nvidia/nemotron-3.5-super-vl-120b-a12b nvidia/nemotron-3.5-lightning-30b-a3b
+          nvidia/nemotron-3-nano-omni-30b-a3b-reasoning poolside/laguna-xs-2.1 google/gemma-3-12b-it
+      timeout:
+        type: string
+        description: Seconds to wait for each answer in the comparison
+        default: '240'
 permissions:
   contents: read
 jobs:
   check:
+    if: ${{ !inputs.compare }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -17,3 +37,37 @@ jobs:
           PAPER_TRADER_API_MODEL: ${{ vars.PAPER_TRADER_API_MODEL }}
           PAPER_TRADER_API_URL: ${{ vars.PAPER_TRADER_API_URL }}
         run: python3 scripts/select_model.py --check
+  compare:
+    if: ${{ inputs.compare }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: account
+          path: snapshot
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --example probe_models
+      - name: Send production requests to each model
+        env:
+          PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
+          PAPER_TRADER_API_URL: ${{ vars.PAPER_TRADER_API_URL }}
+          PAPER_TRADER_API_TIMEOUT_SECONDS: ${{ inputs.timeout }}
+          MODELS: ${{ inputs.models }}
+        run: |
+          mkdir results
+          cp snapshot/account.sqlite "$RUNNER_TEMP/account.sqlite"
+          for model in $MODELS; do
+            echo "== $model"
+            PAPER_TRADER_API_MODEL="$model" ./target/release/examples/probe_models "$RUNNER_TEMP/account.sqlite" | tee "results/${model//\//_}.jsonl" || true
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: model-comparison
+          path: results/
