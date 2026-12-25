@@ -20,6 +20,7 @@ The production desk works in New York exchange sessions. SPY is a reference seri
 | `paired.rs` and `paired/scoring.rs` | Replay the saved price leaders in isolation, then compare both sets of fills against holding at the first and fifth closes |
 | `cadence.rs` and `cadence/scoring.rs` | Identify reversals during open forecasts and [compare repeated trading with holding](CADENCE.md) through the fifth close |
 | `forward.rs` | Compare gross closing marks after actual paper costs against SPY with distributions in cash |
+| `committee/review.rs` | [Check each verdict against the rules for its strategy](#what-the-reviewer-may-decide) and ask again about faulty ones |
 | `portfolio.rs` | Enforce exposure limits and size increases within the funded budget |
 | `calendar.rs` and `execution.rs` | Set regular trading windows and settlement dates, apply partial sales, track restricted purchases |
 | `broker.rs` and `store.rs` | Value positions, reconcile corporate events and persist accounting and research checkpoints |
@@ -85,6 +86,23 @@ These checks apply to a decision at fixed marks. Realized fills can differ when 
 The eligible increases in ABBV, VCTR, ORCL, LLY and UNH total 19.04% of equity. Their weighted five-session forecast is 150.1 basis points above SPY. Replacing a dollar of PANW at its forecast of 120 bp leaves **−9.9 bp** after 40 bp of costs. This is per dollar exchanged. The comparable figures for GILD and CRWD are +30.1 bp and +290.1 bp. The [CRWD valuation error](VALUATION.md) makes its forecast especially suspect.
 
 The original reviewer described PANW's 20-session gain as reversed. The saved price changes were −2.20% over one session, −5.50% over five and **+33.48%** over twenty. A pullback erased only part of the gain. Its 65.59% annualized volatility gives a separate reason to reduce concentration. The 8% ceiling limits new buying and does not require a sale of an existing 14.74% stake. The original trim remains in the record. All these forecasts are uncalibrated and the new comparison was computed after the vote.
+
+### What the reviewer may decide
+
+Rust handles arithmetic and the reviewer handles judgment.
+
+| Question | Decided by |
+|---|---|
+| Does a switch cover both trading costs? | Rust. The reviewer sees only the net advantage and compares it with zero. |
+| Does a purchase need fresh news? | Its strategy. Only an event purchase does. Quality and momentum files omit the event rating and the skeptic's objection to it. |
+| Does a funding trim need a broken thesis? | No. It is a relative choice and is approved as `rotation` or vetoed as `hold`. |
+| Is the forecast credible, the price reasonable and the risk acceptable? | The reviewer, who can veto on any of these. |
+
+Each verdict names a basis allowed for that trade. Rust checks the reason for a second cost test, an event test on a quality or momentum purchase and a broken-thesis or event test on a conditional trim. A faulty row goes back once with the rule it broke. Valid rows stand. Approvals and vetoes face the same check and the second answer can go either way. If the second answer also fails, the trade is refused and recorded as `invalid`.
+
+The text check matches wording. It can miss a faulty argument phrased differently and it can send back a sound one. It cannot tell whether a reason is true.
+
+`verdicts` stores every decision from both votes with its size, basis, reason and any correction. Before saving, and again in `verify`, Rust requires an approving verdict for each discretionary order. A purchase cannot exceed its reviewed size. Older ballots have no `verdicts` and keep their original checks.
 
 ### Order lifecycle
 
