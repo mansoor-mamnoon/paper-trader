@@ -186,6 +186,26 @@ mod tests {
                 )
             };
             let proposal = size(BTreeMap::new(), None);
+            let mut audit = proposal.clone();
+            audit.preference_units = choices
+                .iter()
+                .map(|c| (c.symbol.clone(), c.desired_bps))
+                .collect();
+            audit.requested_bps = Some(TOTAL);
+            crate::verify::check_funding(&audit).unwrap();
+            audit.due_bps = 1;
+            assert!(crate::verify::check_funding(&audit).is_err());
+            audit.due_bps = 0;
+            let original = audit.funding_trims.clone();
+            *audit.funding_trims.values_mut().next().unwrap() += 1;
+            assert!(crate::verify::check_funding(&audit).is_err());
+            audit.funding_trims = original;
+            for t in &mut audit.targets {
+                if t.action == "OPEN" {
+                    t.target_bps = 0;
+                }
+            }
+            assert!(crate::verify::check_funding(&audit).is_err());
             let buys: Vec<_> = proposal
                 .targets
                 .iter()

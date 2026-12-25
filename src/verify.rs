@@ -342,6 +342,43 @@ fn hold_case(state: &State, report: &Report, keep: &str) -> Result<Value> {
     Ok(json!({"targets_bps":weights,"flat_price_preview":rehearsal}))
 }
 
+/// Check the actual ballot independently of hypothetical hold scenarios.
+/// Historical absolute requests could exceed NAV, so only newer preference
+/// ballots carry the pre-review budget guarantee.
+pub(crate) fn check_funding(plan: &crate::portfolio::Plan) -> Result<()> {
+    if !plan.preference_units.is_empty() {
+        ensure!(
+            plan.requested_bps
+                .is_some_and(|n| n <= TOTAL.saturating_sub(plan.due_bps)),
+            "stock proposal exceeds available equity"
+        );
+    }
+    let mut covered = 0;
+    for (symbol, &cut) in &plan.funding_trims {
+        let t = plan
+            .targets
+            .iter()
+            .find(|t| &t.choice.symbol == symbol)
+            .context("funding source absent from targets")?;
+        ensure!(
+            t.action == "TRIM"
+                && cut >= 100
+                && t.target_bps >= 100
+                && t.current_bps.checked_sub(t.target_bps) == Some(cut)
+                && plan.preference_units.get(symbol) == Some(&t.current_bps)
+                && !plan.blocks.contains_key(symbol)
+                && !plan.omitted.contains(symbol),
+            "invalid conditional funding from {symbol}"
+        );
+        covered += cut;
+    }
+    ensure!(
+        covered <= plan.turnover().purchases_bps,
+        "conditional sales exceed approved purchases"
+    );
+    Ok(())
+}
+
 pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> Result<Value> {
     let db = read(path)?;
     let state = db.load()?;
@@ -352,6 +389,7 @@ pub fn validate(path: &str, expected: Option<&str>, previous: Option<&str>) -> R
         "session mismatch"
     );
     check_targets(&state, &r)?;
+    check_funding(r.research.plan.as_ref().context("missing plan")?)?;
     let calls = db.calls(&day)?;
     let mut providers = BTreeMap::new();
     for a in Agent::ALL {

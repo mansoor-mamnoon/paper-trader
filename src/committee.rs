@@ -373,7 +373,10 @@ fn reconcile(
         // Missing instructions never authorize a funding cut.
         let flexible = choices
             .iter()
-            .filter(|c| !frozen.contains_key(&c.symbol))
+            .filter(|c| {
+                !frozen.contains_key(&c.symbol)
+                    && c.desired_bps == portfolio::current(state, &c.symbol)
+            })
             .map(|c| c.symbol.clone())
             .collect();
         for s in state
@@ -1001,6 +1004,7 @@ pub(crate) fn complete(
         plan.due_bps,
         state.pending.len()
     );
+    crate::verify::check_funding(&plan)?;
     r.plan = Some(plan);
     state.decided_session.clone_from(day);
     crate::verify::check_targets(state, report)
