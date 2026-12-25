@@ -1,0 +1,56 @@
+name: Replay missed decision
+on:
+  workflow_dispatch:
+    inputs:
+      checkpoint:
+        description: Account commit after settlement and before the missed decision
+        type: string
+        required: true
+      day:
+        description: Settled session (YYYY-MM-DD)
+        type: string
+        required: true
+      model:
+        description: Verified NVIDIA model ID
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.checkpoint }}
+          path: checkpoint
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build replay
+        run: cargo build --locked --release --example replay_settled
+      - name: Reconstruct research on a separate database and verify the ledger
+        env:
+          SEC_CONTACT: ${{ vars.SEC_CONTACT }}
+          PAPER_TRADER_API_KEY: ${{ secrets.PAPER_TRADER_API_KEY }}
+          PAPER_TRADER_API_MODEL: ${{ inputs.model }}
+          PAPER_TRADER_API_RPM: ${{ vars.PAPER_TRADER_API_RPM }}
+          PAPER_TRADER_API_TPM: ${{ vars.PAPER_TRADER_API_TPM }}
+          PAPER_TRADER_WORKERS: ${{ vars.PAPER_TRADER_WORKERS }}
+          DAY: ${{ inputs.day }}
+        run: |
+          test -n "$PAPER_TRADER_API_KEY"
+          sha256sum checkpoint/account.sqlite > "$RUNNER_TEMP/checkpoint.sha256"
+          ./target/release/examples/replay_settled checkpoint/account.sqlite "$DAY" trial
+          sha256sum --check "$RUNNER_TEMP/checkpoint.sha256"
+          jq -e --arg model "$PAPER_TRADER_API_MODEL" '.providers.manager == [$model] and .providers.reviewer == [$model]' trial/verification.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: missed-decision
+          path: trial/
+          if-no-files-found: warn
