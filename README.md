@@ -22,7 +22,7 @@ Light bars show held weights. Dark bars show the reviewed plan for the next regu
 
 The dashboard’s **Compare model preferences and reviewed targets** table shows each stock’s current weight, the manager’s sizing preference and the final target. The manager works with one budget that includes existing holdings. If cash runs short, qualifying purchases can share funding with partial trims of flexible holdings. Each trim depends on a better forecast after trading costs and approval of both sides. [See how the desk sizes orders](docs/PORTFOLIO.md#one-budget-for-the-whole-portfolio).
 
-[December 23 and 24 allocation audit](docs/BUDGET-2026-12-24.md) · The new sizing rule gave the reviewer funded purchases totaling 7.74% and 7.12% of equity on the two full reruns. It vetoed all changes. The audit separates the historical replay from the account decision and explains two problems with the reviewer’s reasoning.
+[December 23 and 24 allocation audit](docs/BUDGET-2026-12-24.md#reruns-after-the-review-fix) · The initial reviews vetoed every change. After strategy-specific review and a single cost check, the December 23 research replay proposed five orders. The December 24 account decision proposed four orders for December 28. The audit distinguishes proposed weights from fills.
 
 The December 14 plan illustrates two checks. A [review of transaction filings](docs/TRANSACTIONS.md) found that Lantheus shareholders could receive a contingent right the simulator cannot carry. The approved LNTH purchase was marked for expiry. Victory Capital is the buyer in a separate transaction and remains eligible. At unchanged prices the desk would fill 10 of 11 orders and invest 93.53% of the account. The [switching cost comparison](docs/PORTFOLIO.md#does-a-switch-cover-costs) also flags the PANW trim. The agent forecasts alone fall 9.9 basis points short of covering the cost of switching into the proposed purchase mix.
 
@@ -130,6 +130,8 @@ Set `PAPER_TRADER_API_KEY` in your environment for hosted inference. The hosted 
 Set `SEC_CONTACT` to identify SEC data requests. Use `--minutes` to limit optional research. The default covers all candidates. Use a separate database for experimental `run --as-of` sessions. That feed reconstructs historical bars with current listings and an approximate attention history.
 
 ## Scheduled and repeated sessions
+
+The dashboard shows the last decision and the next decision window in New York time using the same calendar as the watchdog. The account makes one new decision per US equity session. On holidays and weekends a scheduled check may succeed without making a new decision. For example, after Thursday, December 24, 2026, the next session was Monday, December 28. Its decision window opened at 4:30 p.m. Eastern.
 
 The [account workflow](.github/workflows/account.yml) is scheduled for 4:37 p.m. New York time on weekdays, with backups at 00:47 and 03:23 UTC the following day. GitHub can delay or drop scheduled runs. The desk skips completed decisions and saves the ledger before publishing the dashboard.
 
