@@ -80,5 +80,9 @@ mod tests {
         assert_eq!(next(d(4, 2)), d(4, 6));
         assert_eq!(next(d(7, 2)), d(7, 6));
         assert_eq!(next(d(12, 11)), d(12, 14));
+        assert_eq!(close_hour(d(12, 24)), 13);
+        assert!(!(25..=27).any(|day| trading(d(12, day))));
+        assert_eq!(next(d(12, 24)), d(12, 28));
+        assert_eq!(close_hour(d(12, 28)), 16);
     }
 }
