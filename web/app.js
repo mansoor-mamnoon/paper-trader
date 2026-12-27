@@ -531,16 +531,46 @@ function portfolio(d) {
   }
 }
 
+// The exchange calendar and early closes come from the same Rust export
+// the watchdog reads. Never infer missed sessions from elapsed days.
+function sessionStatus(schedule, now = Date.now()) {
+  const due = Date.parse(schedule?.next_settlement);
+  if (!schedule?.decided_session || !Number.isFinite(due)) return "";
+  const zone = { timeZone: "America/New_York" };
+  const day = new Date(due).toLocaleDateString("en-US", { ...zone, weekday: "long", month: "short", day: "numeric" });
+  const time = new Date(due).toLocaleTimeString("en-US", { ...zone, hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  const next = now < due ? "Next decision window" : "Awaiting the decision for the window that opened";
+  return `Last decision ${schedule.decided_session} · ${next} ${day} at ${time}. No new decisions on weekends or exchange holidays.`;
+}
+
+async function updateSessionStatus(data) {
+  const box = $("session-status");
+  if (!box) return;
+  let status = "";
+  try {
+    const res = await fetch("api/schedule.json", {cache: "no-store"});
+    if (res.ok) {
+      const schedule = await res.json();
+      if (schedule.decided_session === data.latest?.day) status = sessionStatus(schedule);
+    }
+  } catch { /* A missing schedule must not prevent the account from rendering. */ }
+  if (data !== DATA) return;
+  box.textContent = status;
+  box.hidden = !status;
+}
+
 async function main() {
   try {
     const res = await fetch("api/state.json", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const next = await res.json();
     if (DATA && DATA.generated_at === next.generated_at) {
+      void updateSessionStatus(DATA);
       $("notice").textContent = $("notice").dataset.status;
       return;
     }
     DATA = next;
+    void updateSessionStatus(DATA);
     callsLoaded = false;
     $("notice").hidden = true;
     CARD_SECTOR = {};
