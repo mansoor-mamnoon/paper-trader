@@ -183,3 +183,5 @@ main.wrap { padding-top:24px; padding-bottom:50px; }
   #budget table { font-size: .78rem; }
   #budget th, #budget td { padding: 6px 3px; letter-spacing: 0; }
 }
+
+#session-status { margin: 10px 2px 0; }
